@@ -30,6 +30,7 @@ import {
     RING_Z,
     SPIN_RATE,
     displayProgress,
+    formAlpha,
     formAt,
     readyToMerge,
     ringNearestZ,
@@ -40,7 +41,9 @@ import {
 } from "./preload.ts";
 import { EXIT_MS, CONVERGE_AT } from "./gate.ts";
 import { MERGE_SIZE, MERGE_Z, convergeAt } from "./finale.ts";
-import { SIZE_MAX, type Pose } from "./cubes.ts";
+import { SIZE_MAX, depthAt, envFor, spawnField, type Pose } from "./cubes.ts";
+import { arriveAt, arrivalEnds } from "./arrival.ts";
+import { poseOf } from "./finale.ts";
 
 const VIEWPORTS = [
     { w: 2560, h: 1440 },
@@ -422,4 +425,138 @@ test("the ceiling leaves real room for a slow load, and is still bounded", () =>
         `only ${MAX_WAIT_MS - MIN_HOLD_MS}ms of headroom beyond the beat`,
     );
     assert.ok(MAX_WAIT_MS <= 10_000, "nobody should wait this long");
+});
+
+/* ── ENTER pressed while the blocks are still arriving ── */
+
+test("the gauge eases in with the morph instead of flicking to DIM", () => {
+    for (const seg of [DIM, 0.6, 1]) {
+        assert.equal(formAlpha(seg, 0), 1, "not full at the start of the morph");
+        assert.equal(formAlpha(seg, 1), seg, "not the gauge at the end");
+        let prev = 1;
+        for (let u = 0; u <= 1.0001; u += 0.02) {
+            const a = formAlpha(seg, u);
+            assert.ok(a <= prev + 1e-12, `brightened again at u=${u.toFixed(2)}`);
+            assert.ok(a >= seg - 1e-12 && a <= 1 + 1e-12);
+            prev = a;
+        }
+    }
+});
+
+function seeded(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+    };
+}
+
+/**
+ * The draw loop's three regimes — arrival, lead-in, ring — stepped at 60fps
+ * for a press at `press` ms after mount, mirroring `SignalGate.tsx`. Returns
+ * each frame's world position per block, from the press onward — or, with
+ * `from`, the frames from `from` up to the press (the untouched arrival).
+ *
+ * The lead-in's physics is held still here: it only runs on the normal path
+ * (press after landing) and drifts slowly, so it cannot hide a jump.
+ */
+function framesAfter(
+    press: number,
+    w: number,
+    h: number,
+    seed: number,
+    from = press,
+) {
+    const field = spawnField(w < 768 ? 4 : 6, seeded(seed), w, h);
+    const env = envFor(w, h);
+    const n = field.length;
+    let frozen: Pose[] | null = null;
+    let live = false;
+    const frames: { x: number; y: number }[][] = [];
+
+    for (let ms = 0; ms <= press + FORM_AT + FORM_MS + 400; ms += 1000 / 60) {
+        const seconds = 2 + ms / 1000;
+        const pressedAt = ms >= press ? press : Infinity;
+        const sincePress = ms - press;
+        const arriving = ms < arrivalEnds(n, pressedAt);
+        let poses: Pose[];
+
+        if (arriving && !(ms >= press && sincePress >= FORM_AT)) {
+            poses = field.map((c, i) => {
+                const d = arriveAt(c, i, n, ms, env, pressedAt);
+                c.x = d.x;
+                c.y = d.y;
+                return poseOf(c, depthAt(c, seconds), seconds);
+            });
+        } else if (ms >= press && sincePress >= FORM_AT) {
+            if (!frozen) {
+                frozen = field.map((c) => poseOf(c, depthAt(c, seconds), seconds));
+                live = arriving;
+            }
+            const u = Math.min(1, (sincePress - FORM_AT) / FORM_MS);
+            poses = frozen.map((f, i) => {
+                let from = f;
+                if (live) {
+                    const c = field[i];
+                    const d = arriveAt(c, i, n, ms, env, pressedAt);
+                    c.x = d.x;
+                    c.y = d.y;
+                    from = poseOf(c, depthAt(c, seconds), seconds);
+                }
+                return formAt(from, ringPose(i, n, seconds), u);
+            });
+        } else {
+            poses = field.map((c) => poseOf(c, depthAt(c, seconds), seconds));
+        }
+        if (ms >= from && (from === press || ms < press)) {
+            frames.push(poses.map(({ x, y }) => ({ x, y })));
+        }
+    }
+    return frames;
+}
+
+/**
+ * The largest change in any block's per-frame motion, from frame `first`
+ * onward — world units per frame, per frame. A snap is a step that appears
+ * from nowhere, so it shows here as a spike however smooth either side is.
+ */
+function peakJerk(frames: { x: number; y: number }[][], first = 2): number {
+    let peak = 0;
+    for (let f = Math.max(2, first); f < frames.length; f++) {
+        frames[f].forEach((p, i) => {
+            const q = frames[f - 1][i];
+            const r = frames[f - 2][i];
+            peak = Math.max(peak, Math.hypot(p.x - 2 * q.x + r.x, p.y - 2 * q.y + r.y));
+        });
+    }
+    return peak;
+}
+
+test("AN EARLY PRESS FLOWS INTO THE RING, with no stall and no snap", () => {
+    /* The reported bug. Pressed mid-arrival, the blocks used to finish their
+       slow landing first — reading as stuck — and only then hand to a ring
+       whose clock had been running all along, so they covered most of the
+       distance to it in a single frame: ~3.3 world units in 16ms, where the
+       ordinary morph never moves a block more than ~0.3.
+
+       Measured as the change in per-frame motion from the moment the ring
+       takes over, because that is what a seam IS — motion that changes
+       abruptly. Both bounds sit an order of magnitude or more under the old
+       snap: 0.03 across the handover itself (measured ≤ 0.01), 0.08 for the
+       whole morph after it (measured ≤ 0.045, the morph's own ease). The
+       departure frames before the seam are left out on purpose: a block
+       leaves at full speed, but off screen and transparent. */
+    const seam = Math.ceil(FORM_AT / (1000 / 60));
+    for (const { w, h } of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[5], VIEWPORTS[6]]) {
+        for (let seed = 1; seed <= 5; seed++) {
+            for (const press of [0, 100, 200, 300, 450, 600, 700, 900, 1200, 1500, 1750]) {
+                const frames = framesAfter(press, w, h, seed);
+                const at = `press at ${press}ms (${w}x${h}, seed ${seed})`;
+                const handover = peakJerk(frames.slice(seam - 2, seam + 3));
+                assert.ok(handover < 0.03, `${at}: ${handover.toFixed(4)} at the ring's seam`);
+                const after = peakJerk(frames, seam - 2);
+                assert.ok(after < 0.08, `${at}: ${after.toFixed(4)} during the morph`);
+            }
+        }
+    }
 });

@@ -178,6 +178,23 @@ export function formAt(from: Pose, ring: Pose, u: number): Pose {
     };
 }
 
+/**
+ * A block's opacity part way into its ring slot: full at the start of the
+ * morph, its gauge value (`segmentAlpha`) at the end, on the morph's own curve.
+ *
+ * The ring used to apply the gauge on the FIRST morph frame, so every block
+ * not yet reached dropped from full strength to `DIM` in a single frame at the
+ * instant the formation began — a flicker sitting exactly on the seam
+ * `formAt(from, ring, 0) === from` exists to hide. Easing it in alongside the
+ * position makes brightness as continuous as everything else about the hand
+ * over.
+ */
+export function formAlpha(segment: number, u: number): number {
+    const e = easeInOut(u);
+    /* Exact at the end, so a formed ring draws precisely `segmentAlpha`. */
+    return e >= 1 ? segment : 1 + (segment - 1) * e;
+}
+
 /* ── The ring as a progress meter ──────────────────────
 
    Each block owns one slice of the bar. Below its slice it sits at

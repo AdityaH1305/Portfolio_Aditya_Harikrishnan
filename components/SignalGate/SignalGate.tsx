@@ -40,7 +40,7 @@ import {
     type Pose,
 } from "./cubes";
 import { stepField } from "./forces";
-import { ARRIVE_TOTAL, arriveAt } from "./arrival";
+import { arriveAt, arrivalEnds } from "./arrival";
 import { convergeAt, poseOf, shatter, type Fragment } from "./finale";
 import {
     FORM_AT,
@@ -48,6 +48,7 @@ import {
     MAX_WAIT_MS,
     MIN_HOLD_MS,
     displayProgress,
+    formAlpha,
     formAt,
     readyToMerge,
     ringPose,
@@ -248,6 +249,11 @@ export default function SignalGate() {
 
     /** The blocks' poses when they leave the physics for the ring. */
     const formFromRef = useRef<Pose[]>([]);
+
+    /* Whether the ring formed while the blocks were still ARRIVING. If so its
+       morph starts from where each block is flying, frame by frame, rather
+       than from a pose frozen at `FORM_AT` — see the ring branch below. */
+    const formLiveRef = useRef(false);
 
     /** Real progress, 0…1, written by the preloader as each task settles. */
     const progressRef = useRef(0);
@@ -855,14 +861,38 @@ export default function SignalGate() {
                blocks off screen and leave the room permanently empty — the
                worst possible outcome for the reader least served by it. */
             const since = bornRef.current === 0 ? Infinity : now - bornRef.current;
+
+            /* ── A press DURING the arrival ──
+               It used to be ignored here: the arrival played out its full
+               schedule, decelerating into place while the copy left, so the
+               blocks crawled and looked stuck — and only once the LAST one had
+               landed did the ring branch get a frame, by which point its clock
+               had been running for most of a second and they snapped most of
+               the way into formation at once.
+
+               Now the press releases any block still waiting to leave
+               (`departureFrom`), the arrival keeps drawing only until the ring
+               begins at `FORM_AT`, and from there the ring morphs out of the
+               LIVE arrival (`formLiveRef`) instead of a frozen pose. `formAt`
+               eases in from zero velocity on top of a source that is still
+               moving, so each block carries its own momentum into the turn. */
+            const pressedAt =
+                loadRef.current === 0
+                    ? Infinity
+                    : Math.max(0, loadRef.current - bornRef.current);
+            const sincePress =
+                loadRef.current === 0 ? -1 : now - loadRef.current;
+            const arriving =
+                !reducedRef.current && since < arrivalEnds(field.length, pressedAt);
+
             if (
                 finaleRef.current === 0 &&
-                !reducedRef.current &&
-                since < ARRIVE_TOTAL
+                arriving &&
+                !(loadRef.current !== 0 && sincePress >= FORM_AT)
             ) {
                 const env = envFor(w, h);
                 const drifting = field.map((c, i) => {
-                    const d = arriveAt(c, i, field.length, since, env);
+                    const d = arriveAt(c, i, field.length, since, env, pressedAt);
                     c.x = d.x;
                     c.y = d.y;
                     return { cube: c, alpha: d.alpha };
@@ -937,6 +967,7 @@ export default function SignalGate() {
                     formFromRef.current = field.map((c) =>
                         poseOf(c, depthAt(c, seconds), seconds),
                     );
+                    formLiveRef.current = arriving;
                 }
 
                 if (formFromRef.current.length === 0) {
@@ -965,23 +996,50 @@ export default function SignalGate() {
                 const u = Math.min(1, (since2 - FORM_AT) / FORM_MS);
                 const shown = shownRef.current;
 
-                const ring = formFromRef.current.map((from, i) =>
-                    formAt(from, ringPose(i, n, seconds, w, h), u),
-                );
+                /* FROM THE LIVE ARRIVAL when the press came mid-flight: the
+                   block's position keeps following `arriveAt` underneath the
+                   morph, so nothing stops dead at `FORM_AT`. Past its landing
+                   `arriveAt` returns the rest position verbatim, so this stays
+                   continuous whichever finishes first. Otherwise the pose
+                   frozen at `FORM_AT`, as before. */
+                const liveEnv = formLiveRef.current ? envFor(w, h) : null;
+                const ring = formFromRef.current.map((frozen, i) => {
+                    let from = frozen;
+                    let alpha = 1;
+                    if (liveEnv) {
+                        const c = field[i];
+                        const d = arriveAt(c, i, n, since, liveEnv, pressedAt);
+                        c.x = d.x;
+                        c.y = d.y;
+                        from = poseOf(c, depthAt(c, seconds), seconds);
+                        alpha = d.alpha;
+                    }
+                    return {
+                        pose: formAt(from, ringPose(i, n, seconds, w, h), u),
+                        alpha,
+                    };
+                });
                 const order = ring
-                    .map((pose, i) => ({ pose, i, near: nearness(pose.z) }))
+                    .map(({ pose, alpha }, i) => ({
+                        pose,
+                        alpha,
+                        i,
+                        near: nearness(pose.z),
+                    }))
                     .sort((a, z) => a.near - z.near);
 
                 /* Each block owns one slice of the bar, so the ring fills like
                    a segmented gauge rather than every block brightening at
                    once — which is what makes it read as progress and not
-                   merely as activity. */
+                   merely as activity. Eased in over the morph by `formAlpha`,
+                   so the gauge does not flick every block to `DIM` on the
+                   first frame of the formation. */
                 for (const o of order) {
                     paint(
                         facesOf(o.pose),
                         o.near,
                         edge,
-                        segmentAlpha(o.i, n, shown),
+                        o.alpha * formAlpha(segmentAlpha(o.i, n, shown), u),
                     );
                 }
                 return;

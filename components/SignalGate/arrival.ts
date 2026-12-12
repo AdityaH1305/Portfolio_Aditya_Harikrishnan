@@ -120,6 +120,35 @@ export function departureOf(i: number, n: number): number {
 }
 
 /**
+ * When block `i` actually leaves, given a press at `pressedAt` ms since mount
+ * (`Infinity` while nobody has pressed).
+ *
+ * A PRESS RELEASES EVERY BLOCK STILL WAITING TO LEAVE. Without this, ENTER
+ * pressed in the first 700ms left some blocks parked off screen on their
+ * original schedule while the ring was already forming — they arrived late,
+ * from nowhere, into a formation that had started without them. Pulled
+ * forward to the press instead, they set off at once and the whole field is
+ * travelling together by the time the ring takes it.
+ *
+ * Only ever EARLIER, never later — so a press can shorten the arrival but
+ * never extend it past `ARRIVE_TOTAL`. And continuous at the press: a block
+ * that had not left was sitting at its start, which is exactly where a flight
+ * starting now begins.
+ */
+export function departureFrom(i: number, n: number, pressedAt: number): number {
+    return Math.min(departureOf(i, n), Math.max(0, pressedAt));
+}
+
+/** When the last block lands, given a press at `pressedAt` (or `Infinity`). */
+export function arrivalEnds(n: number, pressedAt = Infinity): number {
+    let end = 0;
+    for (let i = 0; i < n; i++) {
+        end = Math.max(end, departureFrom(i, n, pressedAt) + ARRIVE_MS);
+    }
+    return end;
+}
+
+/**
  * Where block `i` is at `ms` since mount.
  *
  * `env` only needs the viewport half-extents, which is what `envFor` in
@@ -137,8 +166,9 @@ export function arriveAt(
     n: number,
     ms: number,
     env: { readonly halfX: number; readonly halfY: number },
+    pressedAt = Infinity,
 ): Drift {
-    const u = clamp01((ms - departureOf(i, n)) / ARRIVE_MS);
+    const u = clamp01((ms - departureFrom(i, n, pressedAt)) / ARRIVE_MS);
     if (u >= 1) return { x: cube.restX, y: cube.restY, alpha: 1 };
 
     /* Normalised: the viewport becomes the unit square, so a radius and an

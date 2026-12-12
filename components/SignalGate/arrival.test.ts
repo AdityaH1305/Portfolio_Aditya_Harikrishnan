@@ -19,6 +19,8 @@ import {
     ARRIVE_STAGGER,
     ARRIVE_TOTAL,
     arriveAt,
+    arrivalEnds,
+    departureFrom,
     departureOf,
 } from "./arrival.ts";
 
@@ -246,5 +248,86 @@ test("a block is solid before it is on screen", () => {
                 }
             }
         });
+    }
+});
+
+/* ══ ENTER pressed before everything has landed ══════ */
+
+/** Press times, in ms since mount, across every stage of the arrival. */
+const PRESSES = [0, 120, 300, 450, 600, 699, 700, 900, 1300, 1750];
+
+test("without a press, nothing about the arrival changes", () => {
+    for (const n of [4, 6]) {
+        for (let i = 0; i < n; i++) {
+            assert.equal(departureFrom(i, n, Infinity), departureOf(i, n));
+        }
+        assert.equal(arrivalEnds(n), ARRIVE_TOTAL);
+    }
+});
+
+test("A PRESS RELEASES EVERY BLOCK STILL WAITING TO LEAVE", () => {
+    /* The bug this exists for: pressed early, blocks sat parked off screen on
+       their original schedule while the ring was already forming. After a
+       press, nothing is left waiting. */
+    for (const n of [4, 6]) {
+        for (const p of PRESSES) {
+            for (let i = 0; i < n; i++) {
+                assert.ok(
+                    departureFrom(i, n, p) <= Math.max(p, 0),
+                    `block ${i} still waiting after a press at ${p}ms`,
+                );
+                assert.ok(departureFrom(i, n, p) <= departureOf(i, n), "left later");
+            }
+            // Earlier only — a press can never stretch the arrival.
+            assert.ok(arrivalEnds(n, p) <= ARRIVE_TOTAL);
+        }
+    }
+});
+
+test("A PRESS DOES NOT MOVE ANY BLOCK ON THE FRAME IT LANDS", () => {
+    /* Releasing a waiting block must start its flight from exactly where it
+       was waiting, or the press itself is a jump. */
+    for (const { w, h } of VIEWPORTS) {
+        const field = fieldFor(w, h);
+        const env = envFor(w, h);
+        const n = field.length;
+        for (const p of PRESSES) {
+            field.forEach((c, i) => {
+                const before = arriveAt(c, i, n, p, env);
+                const after = arriveAt(c, i, n, p, env, p);
+                assert.equal(after.x, before.x, `block ${i} x, press at ${p}ms`);
+                assert.equal(after.y, before.y, `block ${i} y, press at ${p}ms`);
+                assert.equal(after.alpha, before.alpha);
+            });
+        }
+    }
+});
+
+test("after an early press, every block still flies in from off screen, solid", () => {
+    /* The two guarantees of the arrival — starts outside the frame, opaque
+       before it is inside it — have to hold for a flight that starts at the
+       press rather than on schedule. */
+    for (const { w, h } of VIEWPORTS) {
+        const field = fieldFor(w, h);
+        const env = envFor(w, h);
+        const n = field.length;
+        for (const p of PRESSES) {
+            field.forEach((c, i) => {
+                const start = arriveAt(c, i, n, departureFrom(i, n, p), env, p);
+                assert.ok(
+                    Math.abs(start.x) > env.halfX || Math.abs(start.y) > env.halfY,
+                    `block ${i} starts on screen, press at ${p}ms`,
+                );
+                for (let ms = 0; ms <= ARRIVE_TOTAL; ms += 8) {
+                    const d = arriveAt(c, i, n, ms, env, p);
+                    if (Math.abs(d.x) <= env.halfX && Math.abs(d.y) <= env.halfY) {
+                        assert.equal(d.alpha, 1, `block ${i} fading on screen at ${ms}ms`);
+                    }
+                }
+                const end = arriveAt(c, i, n, arrivalEnds(n, p), env, p);
+                assert.equal(end.x, c.restX);
+                assert.equal(end.y, c.restY);
+            });
+        }
     }
 });
