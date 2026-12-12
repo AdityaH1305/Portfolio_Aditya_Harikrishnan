@@ -86,6 +86,21 @@ I enjoy building systems where data, engineering, and usability come together to
 
 ---
 
+## Development
+
+```bash
+npm install
+npm run dev        # local dev server
+npm run lint       # ESLint
+npm run typecheck  # tsc --noEmit
+npm test           # unit tests (node:test, no runner needed)
+npm run build      # production build
+```
+
+CI runs lint, typecheck, tests and a build on every push to `main` and every pull request.
+
+---
+
 ## Environment
 
 Both variables are optional — the site builds and runs with neither set.

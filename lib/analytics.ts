@@ -426,7 +426,6 @@ export function track(name: AnalyticsEvent, props: AnalyticsProps = {}): void {
            Literal hex rather than the CSS tokens, for the reason
            SignalGate.tsx's `announce()` records: devtools styles its own
            console and `var(--accent-text)` resolves to nothing there. */
-        // eslint-disable-next-line no-console
         console.debug(
             `%c▸ ${name}%c ${JSON.stringify(props)}`,
             "color:#4D95C5;font-weight:600",

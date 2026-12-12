@@ -51,3 +51,7 @@ CLAUDE.md
 skills-lock.json
 # Verification builds (see distDir in next.config.ts)
 .next-verify
+
+# Python bytecode (public/spaceInvaders ships source only)
+__pycache__/
+*.pyc

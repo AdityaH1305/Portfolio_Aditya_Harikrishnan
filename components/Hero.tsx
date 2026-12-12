@@ -38,7 +38,7 @@ const facts = [
        below is authored with, which already opens a line on "&". */
     { label: "Experience", lines: ["Research & ML Intern", "ISRO · LPSC"] },
     { label: "Focus", lines: ["ML Systems", "Full-Stack", "System Design"] },
-    { label: "Status", lines: ["Open to internships", "& research roles"] },
+    { label: "Status", lines: ["Open to internships", "& full-time roles"] },
 ];
 
 

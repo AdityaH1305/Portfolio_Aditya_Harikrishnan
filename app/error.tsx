@@ -34,7 +34,6 @@ export default function RouteError({
         /* The digest is the only handle on a production stack trace, which is
            stripped from the client bundle. Without printing it, a report of
            this screen is unactionable. */
-        // eslint-disable-next-line no-console
         console.error("Route error:", error.digest ?? "", error);
     }, [error]);
 

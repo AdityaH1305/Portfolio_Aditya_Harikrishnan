@@ -17,7 +17,6 @@ import {
     LETTER_GAP,
     WORD,
     WORD_CELLS,
-    WORD_COLS,
     WORD_ROWS,
     WORD_Z,
     anchorWorld,

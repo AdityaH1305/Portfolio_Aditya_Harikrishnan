@@ -69,7 +69,7 @@ test("no single 60fps frame of any jump moves more than a hurried wheel flick", 
        `px / (60 / peakRatio * duration)`; with smoothstep's 1.5 that is
        `px / (40 * duration)`.
 
-       18,974px is the measured home-page document height (PERF_PLAN §7.5) and
+       18,974px is the measured home-page document height (docs/PERF_PLAN.md §7.5) and
        is a deliberate OVER-estimate of the longest jump: the last section
        starts well before the document ends, so nothing can actually travel
        this far. Bounding the impossible case is what makes the number safe.

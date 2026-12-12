@@ -48,9 +48,9 @@ export default function Contact() {
                             </span>
                         </h2>
                         <p className="body-lg mt-7 max-w-md mx-auto">
-                            Open to internships, research collaborations,
+                            Open to internships, full-time roles,
                             <br />
-                            and ambitious projects.
+                            research collaborations, and ambitious projects.
                         </p>
                     </Reveal>
 

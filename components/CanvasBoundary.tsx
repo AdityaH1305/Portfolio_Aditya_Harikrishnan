@@ -50,7 +50,6 @@ export default class CanvasBoundary extends Component<Props, { dead: boolean }> 
         /* Not swallowed silently. The reader loses nothing, but this is a real
            bug and the console is where it belongs — the same reasoning
            SpaceInvadersGame's own per-frame catch already uses. */
-        // eslint-disable-next-line no-console
         console.error(`[${this.props.label}] ornament failed:`, error);
     }
 

@@ -178,7 +178,6 @@ export default function VideoPlayer({
                     shown ? "opacity-100 scale-100" : "opacity-0 scale-95"
                 }`}
             >
-                {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                 <video
                     ref={videoRef}
                     src={src}

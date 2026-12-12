@@ -31,7 +31,7 @@
    and that is enough.
    ══════════════════════════════════════════════════════ */
 
-import { FOV, NEAR, type Pose } from "../SignalGate/cubes.ts";
+import { FOV, type Pose } from "../SignalGate/cubes.ts";
 
 /* ── The face ──────────────────────────────────────────
 

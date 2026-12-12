@@ -119,7 +119,6 @@ export default function Telemetry() {
                switch simply does not persist. */
         }
 
-        /* eslint-disable-next-line no-console */
         console.log(
             `%c◆ ANALYTICS ${intent.toUpperCase()}%c\n` +
                 (intent === "off"

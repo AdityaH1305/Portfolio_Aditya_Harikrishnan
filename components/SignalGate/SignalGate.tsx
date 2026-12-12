@@ -118,7 +118,6 @@ function announce(): void {
        are --accent-text and --text-secondary, copied. */
     const brand = "color:#4D95C5;font-weight:600";
     const body = "color:#98B8CD";
-    /* eslint-disable no-console */
     console.log(
         "%c◆ SIGNAL REACQUIRED%c\n" +
             "Telemetry nominal. You are reading the source, which means\n" +
@@ -129,7 +128,6 @@ function announce(): void {
         body,
         "color:#7892A3;font-style:italic",
     );
-    /* eslint-enable no-console */
 }
 
 /* ── Reading a browser-only value without lying to the server ──

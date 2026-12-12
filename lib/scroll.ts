@@ -85,7 +85,7 @@ export const JUMP_EASING = (t: number): number => {
  *
  * Peak frame distance is `px / (40 * JUMP_DURATION)` — 40 being 60fps divided
  * by smoothstep's 1.5 peak. Measured against the home page's own 18,974px
- * (PERF_PLAN §7.5), which bounds the longest jump the site can produce:
+ * (docs/PERF_PLAN.md §7.5), which bounds the longest jump the site can produce:
  *
  *   whole page   1,217px/frame  ->  365px/frame
  *   ~900px hop      58px/frame  ->   17px/frame, and half a second sooner

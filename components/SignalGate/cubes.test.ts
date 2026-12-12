@@ -6,7 +6,6 @@ import {
     CUBE_VERTS,
     FAR,
     KEEP_X,
-    KEEP_Y,
     NEAR,
     SIZE_MAX,
     SIZE_MIN,

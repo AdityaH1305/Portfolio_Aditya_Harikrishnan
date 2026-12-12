@@ -5,6 +5,18 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    rules: {
+      /* A leading underscore marks a parameter that is accepted on purpose and
+         not read — `poseAt` and `ringPose` in components/SignalGate keep the
+         `(…, w, h)` signature every pose producer shares even where the
+         viewport does not matter. Without this the convention still warns. */
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        { argsIgnorePattern: "^_" },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

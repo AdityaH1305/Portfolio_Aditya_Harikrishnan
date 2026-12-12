@@ -294,7 +294,7 @@ export function nearness(z: number): number {
  * every block toward the middle of the frame as it recedes — and the middle of
  * the frame is the copy.
  */
-export function poseAt(cube: Cube, t: number, w: number, h: number): Pose {
+export function poseAt(cube: Cube, t: number, _w: number, _h: number): Pose {
     const z = depthAt(cube, t);
     const k = z / FOV;
 
