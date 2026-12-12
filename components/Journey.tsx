@@ -159,7 +159,7 @@ const JOURNEY: YearGroup[] = [
             {
                 title: "What's next",
                 description:
-                    "Exploring RAG, embedding search and code intelligence — tools that make big systems legible.",
+                    "Final year — looking for internships and full-time roles, while building with RAG and embedding search: tools that make big systems legible.",
             },
         ],
     },

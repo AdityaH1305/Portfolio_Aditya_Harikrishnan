@@ -127,7 +127,7 @@ export const ICE = "#BBE1FA";
  * Experience, the stack section, the entrance), so deriving it from three
  * dates that do not describe it would be wrong in a way nobody would notice.
  */
-export const HOME_UPDATED = "2026-12-08";
+export const HOME_UPDATED = "2026-12-12";
 
 /**
  * `schema.org/knowsAbout` for the Person node.
