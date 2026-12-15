@@ -123,3 +123,12 @@ counting your own visits on a device, load the site once with `?analytics=off`;
 
 **Portfolio:** [adityaharikrishnan.vercel.app](https://adityaharikrishnan.vercel.app)  
 **LinkedIn:** [linkedin.com/in/aditya-harikrishnan-3932192a4](https://www.linkedin.com/in/aditya-harikrishnan-3932192a4/)
+
+
+---
+
+## License
+
+Copyright (c) 2026 Aditya Harikrishnan. **All rights reserved.**
+
+The source is public to read, not to reuse. Copying, redeploying or rebranding this site, its design, content or assets requires written permission. See [LICENSE](LICENSE).
