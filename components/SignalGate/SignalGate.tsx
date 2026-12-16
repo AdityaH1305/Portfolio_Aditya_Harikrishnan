@@ -42,6 +42,7 @@ import {
 import { stepField } from "./forces";
 import { arriveAt, arrivalEnds } from "./arrival";
 import { convergeAt, poseOf, shatter, type Fragment } from "./finale";
+import { decodeEnds, decodeFrame } from "./decode";
 import {
     FORM_AT,
     FORM_MS,
@@ -55,6 +56,10 @@ import {
     segmentAlpha,
 } from "./preload";
 import { preloadAssets } from "@/lib/preloadAssets";
+
+/* The button's word. One copy, because it is both the visible label the
+   decode plays on and the accessible name the button carries. */
+const GATE_WORD = "Enter";
 
 /* The blocks' edge colour. Ice, against accent-blue faces — the pair is what
    makes them read as lit glass rather than as wireframe. Written here because
@@ -390,6 +395,62 @@ export default function SignalGate() {
             "(prefers-reduced-motion: reduce)",
         ).matches;
     }, []);
+
+    /* ── The ENTER label decoding ──────────────────────
+       `decode.ts` owns every frame; this only writes the result into the
+       label span, directly rather than through state, for the reason the
+       draw loop gives: a render per frame is sixty a second.
+
+       Runs on gsap.ticker like everything else here, and ALWAYS FINISHES:
+       a ticker that stops delivering (a backgrounded tab) would otherwise
+       leave the word stuck as noise, so a timer a beat after the decode's
+       own end writes the real word regardless. A second trigger while one
+       is running is ignored rather than restarted — hovering on and off
+       the edge of the button should not stutter it. */
+    const labelRef = useRef<HTMLSpanElement>(null);
+    const stopDecodeRef = useRef<(() => void) | null>(null);
+    const runDecode = useCallback(() => {
+        const label = labelRef.current;
+        if (!label || reducedRef.current || stopDecodeRef.current) return;
+
+        const start = performance.now();
+        const seed = (Math.random() * 2 ** 31) | 0;
+        const end = decodeEnds(GATE_WORD.length);
+
+        const tick = () => {
+            const ms = performance.now() - start;
+            /* Written only when it changes. A glyph holds for `CYCLE_MS`, so
+               most frames would otherwise rewrite the same text. */
+            const next = decodeFrame(GATE_WORD, ms, seed);
+            if (label.textContent !== next) label.textContent = next;
+            if (ms >= end) stop();
+        };
+        const fallback = window.setTimeout(() => stop(), end + 250);
+        const stop = () => {
+            gsap.ticker.remove(tick);
+            window.clearTimeout(fallback);
+            label.textContent = GATE_WORD;
+            stopDecodeRef.current = null;
+        };
+
+        stopDecodeRef.current = stop;
+        gsap.ticker.add(tick);
+    }, []);
+
+    /* Once on arrival, timed to the button's own rise (`animation-delay:
+       380ms` in globals.css), so the word locks in as the button settles —
+       the signal acquiring the one control on the screen. Only in a tab that
+       is actually being looked at: a hidden one would decode unseen. */
+    useEffect(() => {
+        if (!open) return;
+        const id = window.setTimeout(() => {
+            if (document.visibilityState === "visible") runDecode();
+        }, 420);
+        return () => {
+            window.clearTimeout(id);
+            stopDecodeRef.current?.();
+        };
+    }, [open, runDecode]);
 
     /* ── The cursor follows the phase ──────────────────
        Read from the live `--gate-key` rather than hardcoded, so the cursor
@@ -1709,13 +1770,30 @@ export default function SignalGate() {
                     <span>Three projects, measured.</span>
                 </p>
 
+                {/* The NAME is fixed by `aria-label` and the visible word is
+                    `aria-hidden`, because the visible word spends a third of a
+                    second as noise on every hover — a screen reader must never
+                    announce "#7/KX". The decode replays on pointer entry and on
+                    KEYBOARD focus only; the scripted focus on open is not
+                    `:focus-visible`, and the arrival decode covers it. */}
                 <button
                     ref={buttonRef}
                     type="button"
                     onClick={reconnect}
+                    onPointerEnter={runDecode}
+                    onFocus={(e) => {
+                        if (e.currentTarget.matches(":focus-visible")) runDecode();
+                    }}
+                    aria-label={GATE_WORD}
                     className="signal-gate-action"
                 >
-                    Enter
+                    <span
+                        ref={labelRef}
+                        className="signal-gate-label"
+                        aria-hidden="true"
+                    >
+                        {GATE_WORD}
+                    </span>
                     {/* An arrow, not a power symbol. Nothing here is switched
                         off; this is a threshold, and an arrow is the one mark
                         that means "through here" to everybody. It follows the

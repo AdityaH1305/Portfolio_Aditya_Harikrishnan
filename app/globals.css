@@ -3379,9 +3379,12 @@ a:focus-visible .logo-mark {
 }
 
 /* The arrow leans into the direction it points as the button is approached —
-   a door handle moving toward the door. Transform only, so it composites. */
-.signal-gate-action:hover .signal-gate-power {
-  transform: translateX(3px);
+   a door handle moving toward the door. Transform only, so it composites.
+   5px, up from 3, so it leads the label's decode rather than idling beside
+   it; keyboard focus gets it too. */
+.signal-gate-action:hover .signal-gate-power,
+.signal-gate-action:focus-visible .signal-gate-power {
+  transform: translateX(5px);
 }
 
 .signal-gate-action:active {
@@ -3411,6 +3414,75 @@ a:focus-visible .logo-mark {
   height: 100%;
 }
 
+/* ── The label: decoded, not printed ───────────────────
+   `components/SignalGate/decode.ts` cycles each letter through noise before
+   it locks — on arrival, on hover, on keyboard focus. Ligatures OFF because
+   JetBrains Mono joins pairs like `<=` and `->`, and the noise set contains
+   them: a ligature mid-decode is one glyph where the word expects two. */
+.signal-gate-label {
+  display: inline-block;
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+
+/* ── A light that crosses the button ──────────────────
+   At rest, a soft band of light sweeps across the pill every few seconds —
+   the ice catching a glint, so the control reads as live while nobody is
+   touching it. On hover it sweeps at once, alongside the decode.
+
+   Behind the label (`z-index: -1` inside an isolated button), so the dark
+   type is never washed: the band only ever LIGHTENS the ice under it, which
+   raises the label's contrast rather than lowering it. `overflow: hidden`
+   clips it to the pill and does not touch the focus outline, which is drawn
+   outside the box. Transform-only, so it composites. */
+.signal-gate-action {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.signal-gate-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.6) 50%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  /* Starts after the copy has risen; most of each cycle is still, so it is a
+     glint now and then rather than a pulse demanding attention. */
+  animation: signal-sheen 5.2s var(--ease) 1.6s infinite;
+}
+
+.signal-gate-action:hover::before,
+.signal-gate-action:focus-visible::before {
+  animation: signal-sheen-once 0.75s var(--ease) forwards;
+}
+
+@keyframes signal-sheen {
+  0% {
+    transform: translateX(-120%);
+  }
+  24%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@keyframes signal-sheen-once {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(120%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .signal-gate-frame,
   .signal-gate-meta,
@@ -3420,6 +3492,11 @@ a:focus-visible .logo-mark {
   .signal-gate-action,
   .signal-gate-ping {
     animation: none;
+  }
+
+  /* No glint either; the decode is skipped in the component. */
+  .signal-gate-action::before {
+    display: none;
   }
 
   /* The dot stops pulsing but stays a dot. The ring is the ornament; the fill
