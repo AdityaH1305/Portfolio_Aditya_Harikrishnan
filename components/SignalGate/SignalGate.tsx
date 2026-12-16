@@ -1228,7 +1228,16 @@ export default function SignalGate() {
         node?.addEventListener("wheel", block, { passive: false });
         node?.addEventListener("touchmove", block, { passive: false });
 
-        buttonRef.current?.focus();
+        /* Focused so ENTER is one keystroke away and a screen reader starts on
+           the one control here — but WITHOUT the focus ring. Nobody has touched
+           anything yet, and browsers treat a script's focus on a fresh page as
+           "keyboard-ish" and draw the ring, which read as a stray box around
+           the button. `focusVisible: false` asks them not to; the first Tab
+           brings the ring back, so keyboard readers lose nothing. Browsers that
+           ignore the option still focus the button and show the (pill-shaped)
+           ring, which is the old behaviour. Cast because TypeScript's DOM types
+           do not list the option yet. */
+        buttonRef.current?.focus({ focusVisible: false } as FocusOptions);
 
         /* ── A TAB THAT IS NOT BEING LOOKED AT GETS NO ENTRANCE ──
            This is the "fresh tab is blank, refreshing fixes it" bug, and the

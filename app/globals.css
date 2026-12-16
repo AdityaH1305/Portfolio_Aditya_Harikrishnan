@@ -4541,6 +4541,18 @@ html.gate-locked {
    `.uplink-timer-chip:focus-visible` — so the floor matches
    what the site already does rather than introducing a
    seventh treatment.
+
+   ── THE `:focus-visible` IS OUTSIDE THE `:where()` ──
+   So this selector is (0,1,0), not zero — the same weight as
+   a bare class, and later in the file than nearly all of
+   them. For the outline that is acceptable (every class that
+   styles focus does it with `.x:focus-visible`, which is
+   heavier). For `border-radius` it was a bug: every pill on
+   the site — the entrance's ENTER button first among them,
+   focused on load — went square for as long as it held
+   focus, and reverted the instant focus moved. So the radius
+   lives below, in `@layer base`, where it only reaches an
+   element nothing else has given a radius to.
    ══════════════════════════════════════════════════════ */
 :where(
     a[href],
@@ -4554,7 +4566,24 @@ html.gate-locked {
   ):focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 3px;
-  border-radius: 2px;
+}
+
+/* Softens the ring on things with square corners — plain links, mostly.
+   Layered, so any unlayered class rule here AND any Tailwind `rounded-*`
+   utility (layer `utilities`, above `base`) keeps its own shape. */
+@layer base {
+  :where(
+      a[href],
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [role="button"],
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    border-radius: 2px;
+  }
 }
 
 /* The palette's search field carries Tailwind's `outline-none` with nothing

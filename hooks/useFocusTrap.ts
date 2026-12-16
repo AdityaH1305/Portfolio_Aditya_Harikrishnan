@@ -67,7 +67,11 @@ export default function useFocusTrap(
             const target =
                 initial?.current ??
                 root.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-            target?.focus();
+            /* Not again if it already has focus. The gate focuses its own
+               button with `focusVisible: false`, and a second plain `.focus()`
+               here would hand the browser a fresh chance to decide the ring
+               should show after all. */
+            if (target && target !== document.activeElement) target.focus();
         });
 
         const onKeyDown = (e: KeyboardEvent) => {
@@ -88,7 +92,15 @@ export default function useFocusTrap(
             if (to < 0) return;
 
             e.preventDefault();
-            items[to].focus();
+            const next = items[to];
+            /* A dialog with ONE control "moves" focus onto the element that
+               already has it, which the browser treats as no move at all — so
+               a ring suppressed on open (the gate's ENTER, focused with
+               `focusVisible: false`) would never come back, and a keyboard
+               reader would have no indicator anywhere. Blurring first makes it
+               a real focus, and Tab is a keyboard act, so ask for the ring. */
+            if (next === document.activeElement) next.blur();
+            next.focus({ focusVisible: true } as FocusOptions);
         };
 
         /* Capture, for the same reason components/Telemetry.tsx's click
