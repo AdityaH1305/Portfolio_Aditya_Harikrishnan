@@ -568,7 +568,7 @@ test("the shove pushes away from the pointer, not toward it", () => {
    ══════════════════════════════════════════════════════ */
 
 test("the desktop letter is byte-for-byte what it always was", () => {
-    // The bare calls are what NotFound and ZoneTitle copied, and what every
+    // The bare calls are what NotFound copied, and what every
     // other test in this file measures. Changing them would move the letter
     // on the machines that never had a problem.
     assert.equal(LETTER_FRAC, 0.42);

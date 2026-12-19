@@ -26,9 +26,9 @@ import NotFoundCubes from "@/components/NotFound/NotFoundCubes";
 
    ── The heading is real text and the canvas does not stand in for it ──
    This is the one structural difference from `ZoneTitle`, and it is forced.
-   `ZoneTitle` can make its `<h2>` `color: transparent` because its canvas
-   draws the word inside the heading's own measured box. This word MOVES, so
-   it can never stand in for positioned type. The cube `404` is therefore
+   `ZoneTitle`'s blocks land on the heading's own letterforms and the heading
+   is revealed through them. This word MOVES, so it can never line up with
+   positioned type. The cube `404` is therefore
    pure ornament that echoes a heading rather than replacing one — which
    makes the accessibility story trivially correct: the canvas is
    `aria-hidden`, `@media (scripting: none)` removes it, and a reader without

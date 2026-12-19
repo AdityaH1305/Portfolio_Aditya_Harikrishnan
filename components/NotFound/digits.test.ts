@@ -580,7 +580,7 @@ test("a corner is actually reachable", () => {
 
 test("THE COMPOSITED CONTRAST HOLDS", () => {
     /* THIS IS THE ONE THAT MATTERS. The natural thing to do in the canvas is
-       copy ZoneTitle's draw loop wholesale, which fills all six faces — and
+       copy GlyphA's draw loop wholesale, which fills all six faces — and
        at this pitch the far face projects at ~96.75% of the near one, so they
        overlap over ~94% of their area and six fills composite to 0.872
        coverage. That drives body text to 3.57:1: a WCAG failure that looks

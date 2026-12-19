@@ -18,13 +18,11 @@
    and rAF never runs.
 
    ── Why this is not `word.ts` with a different string ──
-   `word.ts` is a singleton around `WORD = "PROJECTS"`: `WORD_COLS`,
-   `WORD_CELLS`, `WORD_FRAC` and `pitchFor` are all module constants derived
-   from it, and its 372-line test asserts against every one of them —
-   `WORD_CELLS.length >= 60` alone fails instantly for a 30-cube word. It also
-   imports `LivingArchitecture/config.ts` and `stages.ts` at module scope for
-   `atlasSources`, which would drag the whole atlas into this page's chunk and
-   into this test's graph for a page that has no atlas on it.
+   `word.ts` is a timed flight from the atlas's core into a line of real type:
+   flat blocks, one path, one play, gone in three seconds. This is a word made
+   of cubes that bounces forever and is never type. They share a name for the
+   easing curve and nothing else. `word.ts` also imports the atlas's config,
+   which has no business in the chunk of a page with no atlas on it.
 
    Nothing is imported from it. The shared kernel is `SignalGate/cubes.ts` —
    `CUBE_VERTS`, `CUBE_FACES`, `project`, `nearness`, `NEAR`, `FOV`, `Pose` —
@@ -550,7 +548,7 @@ export function rescaleBounce(
 
    THE ALPHAS ARE PART OF A CONTRAST MEASUREMENT, not a look. See the render
    rule in NotFoundCubes.tsx: only the NEAREST face is filled, and these
-   numbers are solved against that. Stacking six fills the way ZoneTitle does
+   numbers are solved against that. Stacking six fills the way GlyphA does
    composites to 0.872 coverage and drives body text to 3.55:1 — a WCAG
    failure — because at this pitch the far face projects at 96.75% of the near
    one and they overlap over ~94% of their area.

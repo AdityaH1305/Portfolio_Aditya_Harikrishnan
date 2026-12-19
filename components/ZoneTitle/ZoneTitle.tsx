@@ -1,430 +1,354 @@
 "use client";
 
 /* ══════════════════════════════════════════════════════
-   PROJECTS — canvas and clock
+   PROJECTS — canvas, clock and cue
 
-   The untestable half. `word.ts` owns every decision; this
-   owns a canvas, a ticker and a scroll trigger.
+   The untestable half. `word.ts` owns every decision about
+   motion; this owns a canvas, a ticker and an observer.
 
-   Cubes come out of the atlas, spell the section's title,
-   and fall back into it as the reader scrolls into the case
-   studies. It closes the loop the entrance opened: the same
-   material went INTO the diagram at the hero, and some of it
-   comes back out here.
+   The atlas's core sends out one stream of blocks, they
+   build the section's title left to right, and the real
+   heading comes through them. It closes the loop the
+   entrance opened: the same material went INTO the diagram
+   at the hero, and some of it comes back out here.
 
-   ── It does NOT hold `atlas:quiet`, and that is deliberate ──
-   The repo's rule is that two canvases must never animate at
-   once, and every other consumer honours it. This one is a
-   knowing exception, for one reason: the atlas is the whole
-   point of this section now, so pausing it to run the title
-   would defeat the change it is decorating. The cubes are
-   supposed to be seen coming out of a diagram that is moving.
+   ── It plays ONCE, on a clock, and then it is gone ──
+   Scrolling to the section is the cue and nothing more. The
+   pace is `word.ts`'s, so a flick and a slow drag see the
+   same two and a half seconds. When it ends the canvas gives
+   back its memory and the section is left with an ordinary
+   <h2>: no scroll listener, no ticker, no layer.
 
-   What pays for it: ~80 cubes drawn as ONE quad each rather
-   than six sorted faces (see `QUAD_BELOW`), a window bounded
-   by scroll rather than left running, and an early-out that
-   costs nothing once the word is gone. The atlas's own
-   performance governor now covers this region too.
+   ── THE HEADING IS THE HEADING, START TO FINISH ──
+   What the blocks turn into is the DOM text itself, revealed
+   by a mask that travels behind them. There is no canvas copy
+   of the word and so no swap to hide, and no chance of the
+   two disagreeing by half a pixel.
+
+   `data-title` on the heading is the whole contract with the
+   stylesheet: `armed` hides it, `playing` masks it, absent is
+   a normal heading. This file is the only thing that sets it,
+   so if the chunk never arrives, the font fails or the reader
+   has asked for less motion, the title is simply there.
+
+   ── It does NOT hold `atlas:quiet`, deliberately ──
+   The repo's rule is that two canvases never animate at once.
+   This is a knowing exception: the blocks are supposed to be
+   seen leaving a diagram that is moving. It is ~300 filled
+   squares for under three seconds, once a visit.
    ══════════════════════════════════════════════════════ */
 
 import { useEffect, useRef } from "react";
-import { gsap, ScrollTrigger, registerGsap } from "@/lib/motion";
-import {
-    nearness,
-    orderedFaces,
-    type Pose,
-} from "../SignalGate/cubes";
-import { getBreakpointMode } from "../LivingArchitecture/config";
+import { gsap } from "@/lib/motion";
+import { onEntranceReady } from "@/lib/entrance";
 import { deviceTier, dprCap } from "@/lib/deviceTier";
+import { getBreakpointMode } from "../LivingArchitecture/config";
 import {
-    WORD_CELLS,
-    WORD_Z,
-    anchorWorld,
-    atlasSources,
-    disperseAt,
-    emergeAt,
-    localProgress,
-    screenRadius,
-    seedPose,
-    slotPose,
-    sourceForCell,
-    wordScreenHeight,
-    wordScreenWidth,
-    type Vec2,
+    FEATHER,
+    TOTAL,
+    blockAt,
+    cellSizeFor,
+    cellsFromMask,
+    coreAt,
+    newBlock,
+    pulseAt,
+    typeFront,
+    type Cell,
 } from "./word";
-
-const ICE = "187,225,250";
-
-/* ── The score, in fractions of the trigger's span ──
-
-   Emerge, hold, disperse. The hold is the part that was wrong: at 0.45/0.62 it
-   was 17% of an already-short span, so the word had barely finished assembling
-   before it began to leave. It is nearly a third of the arc now, which is most
-   of what "too fast" actually meant. */
-const EMERGE_END = 0.42;
-const DISPERSE_START = 0.72;
-
-/**
- * Below this apparent half-width, a cube paints its NEAREST FACE ONLY.
- *
- * At ~6px across, six translucent faces sorted back-to-front is detail nobody
- * can resolve costing six times the fill rate. One quad is visually identical
- * at this size and takes ~80 fills a frame instead of ~480 — cheaper than the
- * entrance's 27 full cubes, which is what makes running alongside the atlas
- * defensible at all.
- */
-const QUAD_BELOW = 9;
 
 /** Match the zone's own gate: no canvas where the layout is not choreographed. */
 const CHOREOGRAPHED =
     "(min-width: 1024px) and (prefers-reduced-motion: no-preference) and (scripting: enabled)";
+
+/**
+ * How far up the screen the heading has to be before it plays, as a fraction
+ * of the viewport's height from the top.
+ *
+ * NOT a matter of taste. The section above ends in cards that reach across
+ * under the atlas's core, and the stream leaves that core. By the time the
+ * heading's top is here the last line of card text has scrolled clear of the
+ * core's height, so nothing is drawn over anyone's reading.
+ */
+const CUE = 0.58;
+
+/** Transparent margin round the sampled text, for glyphs that overhang. */
+const PAD = 8;
+
+type RGB = readonly [number, number, number];
+const WHITE: RGB = [255, 255, 255];
+
+function rgbOf(css: string, fallback: RGB): RGB {
+    const n = css.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+    return n?.length === 3 ? [n[0], n[1], n[2]] : fallback;
+}
+
+/** `steps + 1` colours from `a` to `b`, so a frame never builds a string. */
+function ramp(a: RGB, b: RGB, steps = 16): string[] {
+    return Array.from({ length: steps + 1 }, (_, i) => {
+        const t = i / steps;
+        const m = a.map((v, k) => Math.round(v + (b[k] - v) * t));
+        return `rgb(${m[0]},${m[1]},${m[2]})`;
+    });
+}
+
+const fontOf = (el: HTMLElement): string => {
+    const cs = getComputedStyle(el);
+    return `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+};
+
+interface Letters {
+    readonly cells: Cell[];
+    readonly cell: number;
+    /** Ink edges, in pixels from the heading's left. The mask runs between them. */
+    readonly left: number;
+    readonly right: number;
+}
+
+/**
+ * Read the heading's letterforms off the page as blocks.
+ *
+ * Each character is drawn where the BROWSER put it, measured with a Range,
+ * rather than by handing the whole word to `fillText`. Kerning and the
+ * heading's negative tracking are then right by construction. The shortcut for
+ * that, `ctx.letterSpacing`, does not exist in every browser this site serves.
+ */
+function readLetters(el: HTMLElement): Letters | null {
+    const node = Array.from(el.childNodes).find(
+        (n): n is Text => n instanceof Text && n.data.trim() !== "",
+    );
+    const box = el.getBoundingClientRect();
+    if (!node || box.width < 1) return null;
+
+    const w = Math.ceil(box.width) + PAD * 2;
+    const h = Math.ceil(box.height) + PAD * 2;
+    const sheet = document.createElement("canvas");
+    sheet.width = w;
+    sheet.height = h;
+    const ctx = sheet.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.font = fontOf(el);
+    ctx.fillStyle = "#fff";
+
+    const range = document.createRange();
+    for (let i = 0; i < node.data.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        if (r.width === 0) continue;
+        // A character's rect is its font's ascent + descent, so its top plus
+        // the ascent is the baseline.
+        const ascent = ctx.measureText(node.data[i]).fontBoundingBoxAscent;
+        ctx.fillText(
+            node.data[i],
+            r.left - box.left + PAD,
+            r.top - box.top + PAD + ascent,
+        );
+    }
+
+    const px = ctx.getImageData(0, 0, w, h).data;
+    const alpha = new Uint8ClampedArray(w * h);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = px[i * 4 + 3];
+
+    const cell = cellSizeFor(parseFloat(getComputedStyle(el).fontSize));
+    const cells = cellsFromMask(alpha, w, h, cell, { x: -PAD, y: -PAD });
+    if (cells.length === 0) return null;
+
+    let left = Infinity;
+    let right = -Infinity;
+    for (const c of cells) {
+        left = Math.min(left, c.x);
+        right = Math.max(right, c.x + cell);
+    }
+    return { cells, cell, left, right };
+}
 
 export default function ZoneTitle() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        if (!window.matchMedia(CHOREOGRAPHED).matches) return;
+        const ctx = canvas?.getContext("2d");
+        const heading = document.querySelector<HTMLElement>("[data-zone-title]");
+        const media = window.matchMedia(CHOREOGRAPHED);
+        if (!canvas || !ctx || !heading || !media.matches) return;
 
-        registerGsap();
+        let over = false;
+        let stopDrawing = () => {};
+        let observer: IntersectionObserver | null = null;
+        let stopWaiting = () => {};
 
-        const dpr = Math.min(
-            window.devicePixelRatio || 1,
-            2,
-            dprCap(deviceTier()),
-        );
-        let w = 0;
-        let h = 0;
-        let sources: Vec2[] = [];
-
-        /* `.zone-title-canvas`'s `color` is `var(--accent)`, and the zone's
-           palette shift deliberately leaves the accent alone (see
-           globals.css and CLAUDE.md — "the zone leaves the accent alone
-           entirely"). So this string cannot change while the draw loop is
-           running; reading it every frame was a forced style recalculation
-           for a value that is, in practice, a constant for the session.
-           Read once here and refreshed only where geometry already is
-           (resize, ScrollTrigger refresh) rather than on the hot path. */
-        let edge = "50,130,184";
-        const readAccent = () => {
-            const key = getComputedStyle(canvas).color;
-            const rgb = key.match(/[\d.]+/g)?.slice(0, 3).map(Number);
-            if (rgb?.length === 3) edge = `${rgb[0]},${rgb[1]},${rgb[2]}`;
+        /* The one way out, and every path ends here: played through, scrolled
+           past, resized, motion turned off, unmounted. It hands back a normal
+           heading and an empty canvas, and nothing can start after it. */
+        const finish = () => {
+            if (over) return;
+            over = true;
+            stopWaiting();
+            observer?.disconnect();
+            stopDrawing();
+            media.removeEventListener("change", finish);
+            delete heading.dataset.title;
+            heading.style.removeProperty("--title-front");
+            heading.style.removeProperty("--title-feather");
+            delete canvas.dataset.on;
+            canvas.width = 0;
+            canvas.height = 0;
         };
 
-        const size = () => {
-            const r = canvas.getBoundingClientRect();
-            if (r.width < 1 || r.height < 1) return;
-            if (Math.abs(r.width - w) < 0.5 && Math.abs(r.height - h) < 0.5) return;
-            w = r.width;
-            h = r.height;
+        const play = () => {
+            const letters = readLetters(heading);
+            if (!letters) return finish();
+            const { cells, cell, left, right } = letters;
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const dpr = Math.min(
+                window.devicePixelRatio || 1,
+                2,
+                dprCap(deviceTier()),
+            );
+            canvas.dataset.on = "";
             canvas.width = Math.round(w * dpr);
             canvas.height = Math.round(h * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            sources = atlasSources(w, h, getBreakpointMode(window.innerWidth));
-        };
 
-        /* The word is anchored to the heading's own box and re-read every
-           frame, so it scrolls with the page rather than being pinned to the
-           viewport. The heading is visually hidden under this breakpoint —
-           the canvas IS its rendering — but it is still laid out, which is
-           what makes it a usable anchor and what keeps the section's real
-           <h2> in the accessibility tree. */
-        const slotEl = document.querySelector<HTMLElement>("[data-zone-title]");
+            /* Both ends of the colour come off the page: the travelling blue
+               from the canvas's own `color`, the landed one from the heading
+               it is about to become. */
+            const blue = rgbOf(getComputedStyle(canvas).color, [92, 158, 202]);
+            const ink = rgbOf(getComputedStyle(heading).color, [187, 225, 250]);
+            const warm = ramp(blue, ink);
+            const lock = ramp(ink, WHITE);
+            const shade = (r: string[], t: number) =>
+                r[Math.round(Math.min(1, Math.max(0, t)) * (r.length - 1))];
 
-        /* GIVE THE HEADING THE WORD'S OWN HEIGHT.
+            const core = coreAt(w, h, getBreakpointMode(w));
+            const span = right - left;
+            const block = newBlock();
+            const corner = { x: 0, y: 0 };
+            const start = performance.now();
 
-           Set from `word.ts` rather than in CSS so the number cannot drift,
-           and set OUTSIDE `size()` so it lands on the first pass whether or
-           not the canvas needed resizing. It runs before the ScrollTrigger is
-           created, so the trigger measures the final layout.
+            /* What the last frame painted, so only that is wiped. `GlyphA`
+               measured a full-viewport `clearRect` at 6.2ms on a DPR 2
+               1080p screen against 0.66ms for the painted bounds. */
+            let x0 = Infinity;
+            let y0 = Infinity;
+            let x1 = -Infinity;
+            let y1 = -Infinity;
+            const mark = (x: number, y: number, size: number) => {
+                if (x < x0) x0 = x;
+                if (y < y0) y0 = y;
+                if (x + size > x1) x1 = x + size;
+                if (y + size > y1) y1 = y + size;
+            };
 
-           Nothing sets it where the canvas does not mount — reduced motion,
-           no JS, a narrow screen — and that is correct: there is no word being
-           drawn there, so the heading should be its own natural size. */
-        let fitted = false;
-        const fitHeading = () => {
-            if (!slotEl) return;
-            const r = canvas.getBoundingClientRect();
-            if (r.width < 1 || r.height < 1) return;
-            slotEl.style.minHeight = `${wordScreenHeight(r.width, r.height)}px`;
-            fitted = true;
-        };
+            heading.style.setProperty("--title-feather", `${FEATHER * span}px`);
+            heading.style.setProperty("--title-front", `${-FEATHER * span}px`);
+            heading.dataset.title = "playing";
 
-        /* The heading's horizontal position and size do not change with
-           scroll — only its vertical position does, and by exactly
-           `window.scrollY`. Measuring `slotDocTop` (the document-relative
-           top) once here and re-deriving the viewport-relative top from
-           `scrollY` each frame is the same technique
-           `LivingArchitecture.tsx`'s `attachScrub` uses for its anchors: it
-           trades a forced-layout `getBoundingClientRect()` on every frame
-           the word is animating for one arithmetic subtraction. */
-        let slotLeft = 0;
-        let slotWidth = 0;
-        let slotHeight = 0;
-        let slotDocTop = 0;
-        const measureSlot = () => {
-            if (!slotEl) return;
-            const r = slotEl.getBoundingClientRect();
-            if (r.width < 1) return;
-            slotLeft = r.left;
-            slotWidth = r.width;
-            slotHeight = r.height;
-            slotDocTop = r.top + window.scrollY;
-        };
+            const frame = () => {
+                const ms = performance.now() - start;
 
-        /* ── Marking the heading only once this is really drawing ──
-           `.work-head-title` is `color: transparent` under the choreographed
-           media query, so if this canvas never paints the heading is invisible
-           and the section reads as an empty band. That was reported, and a
-           reload cleared it — the signature of a race, not of broken art.
+                /* The one layout read, and it is per frame on purpose. The
+                   page can scroll mid-flight and the section's own reveal may
+                   still be lifting the heading its last few pixels; this is
+                   right through both, and it stops when the title does. */
+                const box = heading.getBoundingClientRect();
+                if (ms >= TOTAL || box.bottom < 0) return finish();
 
-           So the CSS now waits on `[data-cubes]` and this sets it, from inside
-           the draw loop, on the first frame that actually puts ink down. Not
-           at mount: mounting proves the chunk arrived, not that the geometry
-           resolved. The failure direction is inverted — no canvas means you
-           read the section title, which is the same discipline `Cursor.tsx`
-           uses when it hides the native cursor only from the code that
-           replaces it. */
-        let marked = false;
-        const markLive = () => {
-            if (marked || !slotEl) return;
-            marked = true;
-            slotEl.dataset.cubes = "";
-        };
-
-        fitHeading();
-        size();
-        measureSlot();
-        readAccent();
-
-        let progress = 0;
-        let blank = false;
-        let last = 0;
-
-        /* Refilled, never rebuilt. 80 cells means 80 pushes a frame either
-           way, but reusing the array keeps its backing store instead of
-           handing the collector a fresh 80-slot allocation sixty times a
-           second. The poses inside it are still allocated by `slotPose` and
-           friends — those live in the pure, unit-tested `word.ts` and are not
-           worth reshaping for the ~320 small objects they cost. */
-        const drawn: { pose: Pose; alpha: number }[] = [];
-
-        const draw = () => {
-            if (w < 1) size();
-            if (w < 1 || !slotEl) return;
-
-            /* ── RETRY UNTIL THIS CANVAS IS PROVEN, THEN NEVER AGAIN ──
-               This is the reported bug. `measureSlot` and `fitHeading` run at
-               mount and on refresh, and both BAIL if their element has no box
-               yet — which is the case while the stylesheet is still landing,
-               or before `#work` has been laid out. Nothing then asked again:
-               the ResizeObserver watches this canvas, which is `100vw/100vh`
-               fixed and does not resize when a heading finally gets its box.
-               So one unlucky early measurement left `slotWidth` at 0 and the
-               draw returning forever — with `.work-head-title` already
-               transparent, which is why the section read as an empty band and
-               why a reload cleared it.
-
-               It sits ABOVE the progress early-out on purpose. The heading has
-               to be marked as soon as the canvas is known-good, not when the
-               reader first scrolls the word into range — mark it there and the
-               DOM title would be visible on arrival and then blink out
-               mid-animation.
-
-               It costs one rect read per frame ONLY while unproven. Once
-               marked, the early-out below is the first thing again, exactly as
-               it was. */
-            if (!marked) {
-                if (slotWidth < 1) measureSlot();
-                if (!fitted) fitHeading();
-                if (slotWidth >= 1 && fitted) markLive();
-            }
-
-            // Early-out BEFORE any geometry read, for the same reason
-            // GlyphA's is first: this ticker runs for the rest of the page.
-            if (progress <= 0 || progress >= 1) {
-                if (!blank) {
-                    blank = true;
-                    ctx.clearRect(0, 0, w, h);
-                }
-                return;
-            }
-            blank = false;
-
-            if (slotWidth < 1) return;
-
-            /* ── LEFT-ALIGNED, NOT CENTRED IN THE COLUMN ──
-               This used to anchor on `box.left + box.width / 2`. The box is the
-               full content column and the word is narrower than it, so the word
-               sat centred inside it — indented about 49px at 1440 while the
-               eyebrow above and the lead below both started hard against the
-               column's left edge. Three things that should share a margin, and
-               one of them did not.
-
-               Anchoring on the word's own half-width puts its INK edge on the
-               column edge, which is what "aligned" means for type. The
-               vertical stays centred because `fitHeading` has already given
-               the box the word's exact height.
-
-               `slotTop` is `slotDocTop - scrollY` rather than a fresh
-               `getBoundingClientRect()` — see `measureSlot` above. */
-            const slotTop = slotDocTop - window.scrollY;
-            const anchor = anchorWorld(
-                slotLeft + wordScreenWidth(w, h) / 2,
-                slotTop + slotHeight / 2,
-                WORD_Z,
-                w,
-                h,
-            );
-
-            ctx.clearRect(0, 0, w, h);
-            ctx.lineJoin = "round";
-            ctx.lineWidth = 1;
-
-            const out =
-                progress > DISPERSE_START
-                    ? (progress - DISPERSE_START) / (1 - DISPERSE_START)
-                    : 0;
-            const inU = Math.min(1, progress / EMERGE_END);
-
-            drawn.length = 0;
-            for (let i = 0; i < WORD_CELLS.length; i++) {
-                const slot = slotPose(i, anchor, w, h);
-                const seed = seedPose(
-                    sources[sourceForCell(i, sources.length)],
-                    slot,
-                    w,
-                    h,
+                heading.style.setProperty(
+                    "--title-front",
+                    `${(left + typeFront(ms) * span).toFixed(1)}px`,
                 );
-                drawn.push(
-                    out > 0
-                        ? disperseAt(slot, seed, localProgress(out, WORD_CELLS[i].glyph))
-                        : emergeAt(seed, slot, localProgress(inU, WORD_CELLS[i].glyph)),
-                );
-            }
 
-            // Far to near across the word, so translucent cubes stack in the
-            // order the eye expects while they are travelling.
-            drawn.sort((a, z) => z.pose.z - a.pose.z);
+                // 2px of slack for antialiasing past the edges.
+                if (x1 > x0) ctx.clearRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+                x0 = y0 = Infinity;
+                x1 = y1 = -Infinity;
 
-            for (const d of drawn) {
-                if (d.alpha <= 0.004) continue;
-                /* `orderedFaces` is the same projection and the same
-                   far-to-near sort `renderCube` does, into buffers it reuses
-                   — 80 cubes a frame was ~1,600 objects and 80 six-element
-                   sorts, all of it discarded before the next frame.
-                   `cubes.test.ts` asserts the two agree exactly, so this is a
-                   pure allocation removal rather than a re-implementation.
-
-                   The result is scratch space: draw from it before the next
-                   call, which the loop below does. */
-                const faces = orderedFaces(d.pose, w, h);
-
-                // The nearest face last; below the threshold it is the only one.
-                const from =
-                    screenRadius(d.pose, w, h) < QUAD_BELOW ? faces.length - 1 : 0;
-                const near = nearness(d.pose.z);
-
-                for (let f = from; f < faces.length; f++) {
-                    const q = faces[f];
+                const pulse = pulseAt(ms);
+                if (pulse) {
+                    ctx.globalAlpha = pulse.alpha * 0.7;
+                    ctx.strokeStyle = warm[warm.length - 1];
+                    ctx.lineWidth = 1.5;
                     ctx.beginPath();
-                    ctx.moveTo(q[0].x, q[0].y);
-                    for (let k = 1; k < q.length; k++) ctx.lineTo(q[k].x, q[k].y);
-                    ctx.closePath();
-                    ctx.fillStyle = `rgba(${edge},${(0.14 + near * 0.3) * d.alpha})`;
-                    ctx.fill();
-                    ctx.strokeStyle = `rgba(${ICE},${(0.18 + near * 0.34) * d.alpha})`;
+                    const reach = 6 + 38 * pulse.reach;
+                    ctx.arc(core.x, core.y, reach, 0, Math.PI * 2);
                     ctx.stroke();
+                    mark(core.x - reach, core.y - reach, reach * 2);
                 }
-            }
+
+                corner.x = box.left;
+                corner.y = box.top;
+                for (const c of cells) {
+                    if (!blockAt(block, c, ms, core, corner, cell, w)) continue;
+                    ctx.globalAlpha = block.alpha;
+                    ctx.fillStyle =
+                        block.flash > 0
+                            ? shade(lock, block.flash)
+                            : shade(warm, (block.travel - 0.7) / 0.3);
+                    ctx.fillRect(block.x, block.y, block.size, block.size);
+                    mark(block.x, block.y, block.size);
+                }
+                ctx.globalAlpha = 1;
+            };
+
+            /* A ticker that stops delivering (a backgrounded tab) would leave
+               the heading half masked, so a timer ends it regardless. */
+            const failsafe = window.setTimeout(finish, TOTAL + 600);
+            // The letters were read at this size. Rather than chase a resize
+            // through three seconds, give the reader the finished title.
+            window.addEventListener("resize", finish);
+            stopDrawing = () => {
+                gsap.ticker.remove(frame);
+                window.clearTimeout(failsafe);
+                window.removeEventListener("resize", finish);
+            };
+            gsap.ticker.add(frame);
+            frame();
         };
 
-        const tick = () => draw();
-        gsap.ticker.add(tick);
+        /* ── Never hide a title someone has already seen ──
+           The section's header arrives on its own reveal, from opacity 0. If
+           that has already run by the time this chunk and the font are ready
+           (a slow connection, or a reload halfway down the page) the heading
+           is on screen, and taking it away to bring it back would be worse
+           than not playing at all. */
+        const header = heading.closest<HTMLElement>(".work-head") ?? heading;
+        const alreadySeen = () =>
+            parseFloat(getComputedStyle(header).opacity) > 0.01;
 
-        const ro = new ResizeObserver(() => {
-            fitHeading();
-            size();
-            measureSlot();
-        });
-        ro.observe(canvas);
+        document.fonts
+            .load(fontOf(heading), heading.textContent ?? "")
+            .then(() => {
+                if (over) return;
+                if (!media.matches || alreadySeen()) return finish();
+                heading.dataset.title = "armed";
 
-        const st = ScrollTrigger.create({
-            /* ── THE SPAN, AND WHY IT IS AN EXPLICIT LENGTH ──
-               This used to trigger on the `<h2>` with `top 92%` / `bottom 8%`,
-               and that element is ~43px tall — so the whole arc was
-               `0.84 x vh + 43`, about 799px. Split by the score, and with the
-               stagger and the easing each taking their share, a letter had
-               roughly 130px to travel in. One wheel notch, which is what made
-               it snap rather than assemble.
+                stopWaiting = onEntranceReady(() => {
+                    /* The root is stretched far above the viewport, so a jump
+                       that clears the whole band in one frame still reports.
+                       A plain observer says nothing when an element goes from
+                       below the screen to above it between two frames, and the
+                       heading would be left hidden. */
+                    observer = new IntersectionObserver(
+                        ([entry]) => {
+                            if (!entry.isIntersecting) return;
+                            observer?.disconnect();
+                            if (entry.boundingClientRect.bottom < 0) finish();
+                            else play();
+                        },
+                        {
+                            rootMargin: `1000000px 0px ${-(1 - CUE) * 100}% 0px`,
+                        },
+                    );
+                    observer.observe(heading);
+                });
+            })
+            .catch(finish);
 
-               The header block is the honest trigger, and the end is a flat
-               pixel length rather than an alignment for the same reason
-               `.zone-scroll` uses `400vh`: one number in one place, and it does
-               not quietly change when the heading rewraps.
-
-               THERE IS A CEILING ON THIS, and it is worth knowing before
-               reaching for a bigger number. The word is drawn at the heading's
-               LIVE screen position, so it scrolls out of view after roughly
-               `vh + header height` whatever the trigger says. Past that the
-               phases play off the top of the screen.
-
-               1.3, NOT 1.7. The span and the curve are two different levers and
-               they were confused once already. 1.3x here is about 1.5x the
-               original 799px arc — the duration that felt right — while
-               `settle` in `word.ts` separately halves the peak rate, which is
-               what removed the snap. Stacking a 1.7x span ON TOP of the gentler
-               curve made the whole thing roughly four times slower and it
-               dragged. Duration is this number; smoothness is that one.
-
-               `top 90%` rather than `top bottom` so the word is already a
-               little way into view before it starts assembling, instead of
-               forming on the bottom edge.
-
-               Running past the header into the zone is deliberate and safe.
-               The disperse targets are `atlasSources` — the core and stage-2
-               branch endpoints, all right of `52vw` — while the zone's content
-               now sits left of it. The cubes travel away from the copy, into
-               the diagram they came out of. */
-            trigger:
-                document.querySelector<HTMLElement>(".work-head") ??
-                slotEl ??
-                canvas,
-            start: "top 90%",
-            end: () => `+=${Math.round(window.innerHeight * 1.3)}`,
-            scrub: true,
-            invalidateOnRefresh: true,
-            onRefresh: () => {
-                fitHeading();
-                size();
-                measureSlot();
-            },
-            onUpdate: (self) => {
-                progress = self.progress;
-            },
-        });
-
-        const onVisibility = () => {
-            last = 0;
-        };
-        document.addEventListener("visibilitychange", onVisibility);
-        void last;
-
-        return () => {
-            gsap.ticker.remove(tick);
-            ro.disconnect();
-            st.kill();
-            document.removeEventListener("visibilitychange", onVisibility);
-            /* Hand the heading back. `[data-cubes]` is what makes it
-               transparent, so leaving it behind on a torn-down canvas would
-               strand an invisible title — the exact failure this attribute was
-               added to prevent, reintroduced by its own cleanup. */
-            if (slotEl) delete slotEl.dataset.cubes;
-        };
+        media.addEventListener("change", finish);
+        return finish;
     }, []);
 
     return (

@@ -17,7 +17,7 @@
    already stepping `gsap.ticker`, so the ticker is live here with no setup.
 
    ── THE RENDER RULE: fill the NEAREST FACE ONLY, stroke all six ──
-   This is not a style choice and copying `ZoneTitle`'s loop wholesale breaks
+   This is not a style choice and copying `GlyphA`'s loop wholesale breaks
    the page. At this pitch the far face projects at ~96.75% of the near one
    and they overlap over ~94% of their area, so six fills at 0.29 composite to
    0.872 coverage — which drives body text to 3.57:1, a WCAG failure that
@@ -71,7 +71,7 @@ const ICE = "187,225,250";
  * Below this apparent half-width a cube paints its nearest face only and
  * skips the other five STROKES too.
  *
- * `ZoneTitle`'s value and its reasoning: at a few px across, six sorted
+ * At a few px across, six sorted
  * outlines are detail nobody can resolve costing six times the work. The
  * fill is already single (see the render rule); this only gates the strokes.
  */

@@ -1,436 +1,291 @@
 /* ══════════════════════════════════════════════════════
-   PROJECTS, built out of the atlas
+   PROJECTS, streamed out of the atlas and set in type
 
-   The entrance's cubes flew into a letter and dissolved
-   into the atlas at the hero. This is the other end of that
-   idea: at `#work` a handful come back OUT of the diagram,
-   assemble into the section's title, and fall back into it
-   as the reader scrolls on.
+   The entrance's cubes flew into a letter and dissolved into
+   the atlas at the hero. This is the other end of that idea:
+   at `#work` the atlas's core sends a single stream of blocks
+   back out, they build the section's title left to right, and
+   the blocks sharpen into the real heading.
 
-   ── Same split, third time ──
-   `SkillOrbit` has `layout.ts` beside `engine.ts`;
-   `SignalGate` has `cubes.ts`/`forces.ts`/`finale.ts` beside
-   the `.tsx`; `GlyphA` has `glyph.ts`. The rules are
-   arithmetic and provable in node; the component is left
-   holding a canvas and a ticker. It matters more than usual
-   here because nothing on this page is watchable in the dev
-   environment — the browser pane never composites, so rAF
-   never runs.
+   ── WHAT IT REPLACED, AND WHY ──
+   The first version was a scrubbed swarm: 80 blocks from nine
+   atlas points at once, spelling an 8-bit PROJECTS, then
+   falling back as the reader scrolled on. Four things were
+   wrong with it and only one was tuning.
 
-   ── What it does NOT reuse from GlyphA, and why ──
-   `flyAt` opens on `debrisAt(f, 0)`, the merged cube, and
-   takes a `Fragment` from the entrance's one-shot handoff —
-   which `GlyphA` has already consumed by the time this
-   mounts. These cubes have a different origin story: they
-   come out of the atlas, so they need a plain pose-to-pose
-   travel, which is what `emergeAt` and `disperseAt` are.
+   It was SCROLL-DRIVEN, so its speed was the reader's. The
+   build took 491px of scroll at 1440x900 and moved blocks up
+   to 4x as far as the page moved, so one flick finished it.
+   Two rounds of retuning the span and the curve could not fix
+   that, because the rate was never the code's to set.
 
-   `slotPose` is forked rather than imported because
-   `GlyphA`'s reads its letterform from module scope. The
-   arithmetic there is already generic; only the coupling
-   was not.
+   It had NO ORDER. Blocks were dealt round-robin across nine
+   sources, so almost every letter drew from every point and
+   all the paths crossed. It read as confetti, over the text
+   of the section above.
+
+   It ended on a DIM PIXEL FACE that matched nothing else on
+   the site, at 0.32 mean ink alpha. And its exit began when
+   the word was already under the top edge, so nobody saw it.
+
+   ── So: a clock, one source, one path, reading order ──
+   Every function here takes `ms`. Nothing takes scroll. The
+   heading's live position is an input, because the page can
+   move underneath the flight, but the pace is fixed.
+
+   ── Same split as the rest of the repo ──
+   The rules are arithmetic and provable in node; the `.tsx`
+   holds a canvas, a ticker and an observer.
    ══════════════════════════════════════════════════════ */
 
-import { FOV, NEAR, type Pose } from "../SignalGate/cubes.ts";
-import { easeOut } from "../SignalGate/finale.ts";
-import {
-    CORE_POSITIONS,
-    LENGTH_SCALE,
-    type BreakpointMode,
-} from "../LivingArchitecture/config.ts";
-import { STAGES } from "../LivingArchitecture/stages.ts";
-
-/* ── The face ──────────────────────────────────────────
-
-   THREE COLUMNS, NOT FIVE, and that is the whole budget
-   decision. `PROJECTS` at the A's own 5×8 metrics is 47
-   columns and lands somewhere around 165–190 cubes. At 3×5
-   it is 31 columns and 80 — which is what "a few tiny
-   fragments, no clutter" actually costs.
-
-   One column of space between letters. Two would read as
-   word-spacing inside a single word; none runs the strokes
-   together at this resolution. */
-const GLYPHS: Readonly<Record<string, readonly string[]>> = {
-    P: ["###", "#.#", "###", "#..", "#.."],
-    R: ["###", "#.#", "###", "#.#", "#.#"],
-    O: ["###", "#.#", "#.#", "#.#", "###"],
-    J: ["..#", "..#", "..#", "#.#", "###"],
-    E: ["###", "#..", "###", "#..", "###"],
-    C: ["###", "#..", "#..", "#..", "###"],
-    T: ["###", ".#.", ".#.", ".#.", ".#."],
-    S: ["###", "#..", "###", "..#", "###"],
-};
-
-export const WORD = "PROJECTS";
-export const GLYPH_COLS = 3;
-export const WORD_ROWS = 5;
-/** One blank column between letters. */
-export const LETTER_GAP = 1;
-
-export const WORD_COLS =
-    WORD.length * GLYPH_COLS + (WORD.length - 1) * LETTER_GAP;
-
-export interface Cell {
-    /** 0…WORD_COLS-1, left to right across the whole word. */
-    readonly cx: number;
-    /** 0…WORD_ROWS-1, TOP DOWN — art order, not world order. */
-    readonly cy: number;
-    /** Which letter it belongs to. Used to stagger the arrival. */
-    readonly glyph: number;
-}
-
-/**
- * Every lit cell in the word.
- *
- * Around 80 of them. The count is asserted rather than written down, because
- * the only thing that should ever change it is the art above.
- */
-export const WORD_CELLS: readonly Cell[] = (() => {
-    const out: Cell[] = [];
-    for (let g = 0; g < WORD.length; g++) {
-        const art = GLYPHS[WORD[g]];
-        if (!art) throw new Error(`no glyph for "${WORD[g]}"`);
-        const originX = g * (GLYPH_COLS + LETTER_GAP);
-        for (let cy = 0; cy < art.length; cy++) {
-            for (let cx = 0; cx < art[cy].length; cx++) {
-                if (art[cy][cx] !== "#") continue;
-                out.push({ cx: originX + cx, cy, glyph: g });
-            }
-        }
-    }
-    return out;
-})();
-
-/* ── Scale ─────────────────────────────────────────────
-
-   THE PITCH IS SOLVED FROM WIDTH, and that is the one piece of `glyph.ts`'s
-   arithmetic that could not be carried over. Its `pitchFor` derives the pitch
-   from the letter's HEIGHT — correct for a single 5-column glyph, where height
-   is what binds. A 31-column word solved the same way comes out about six
-   times the viewport across.
-
-   Width is also why `min(w, h)` appears: the projection scales by the short
-   edge, so a word measured as a fraction of the LONG edge has to divide it
-   back out or it changes size with the aspect ratio rather than with the
-   space it has. */
-
-/** Word width as a fraction of the viewport width. */
-export const WORD_FRAC = 0.28;
-
-/** Depth the word stands at. */
-export const WORD_Z = 4.2;
-
-/** How much of a cell's pitch the cube fills. Tighter than the A's 0.52 — at
-    this size the gaps are what keep the strokes from merging into slabs. */
-const FILL = 0.46;
-
-export function pitchFor(w: number, h: number, z: number = WORD_Z): number {
-    return (WORD_FRAC * w * z) / ((WORD_COLS - 1) * Math.min(w, h) * FOV);
-}
-
-export function cellSizeFor(w: number, h: number, z: number = WORD_Z): number {
-    return pitchFor(w, h, z) * FILL;
-}
-
-/* ── The word's INK box, in CSS pixels ─────────────────
-
-   These exist so the heading the word stands in for can be given the same
-   rectangle, and so the component can align it. Both were got wrong once and
-   the corrections are worth keeping.
-
-   FIRST: the box and the word were simply different sizes — 65px of word on a
-   43px heading, overhanging ~11px top and bottom. Every margin around it was
-   therefore lying, `mt-6` above reading as a 13px gap and `mt-5` below as 9px,
-   which is why the header looked unbalanced for a reason no amount of tuning
-   those margins could fix.
-
-   SECOND, and subtler: the first correction measured centre-to-centre. A cube
-   is not a point — it extends its own screen radius past the outermost centre
-   on every side — so the box was still about 12px short in each axis and the
-   word still overhung it by 6px. `+ 2 * cellScreenRadius` is the difference
-   between "the grid spans this" and "the ink covers this", and only the
-   second one is what a margin sits against.
-
-   Derived from the same constants the poses are, so there is one source of
-   truth rather than numbers retyped into the stylesheet. */
-
-/** Apparent half-width of one cube, in CSS pixels. */
-export function cellScreenRadius(
-    w: number,
-    h: number,
-    z: number = WORD_Z,
-): number {
-    return (cellSizeFor(w, h, z) * Math.min(w, h) * FOV) / z;
-}
-
-/** Distance between the outermost cube CENTRES, horizontally. */
-function centresWidth(w: number): number {
-    return WORD_FRAC * w;
-}
-
-/** Distance between the outermost cube centres, vertically. */
-function centresHeight(w: number): number {
-    return ((WORD_ROWS - 1) * WORD_FRAC * w) / (WORD_COLS - 1);
-}
-
-/** Full width of the drawn word, edge to edge. */
-export function wordScreenWidth(w: number, h: number): number {
-    return centresWidth(w) + 2 * cellScreenRadius(w, h);
-}
-
-/** Full height of the drawn word, edge to edge. */
-export function wordScreenHeight(w: number, h: number): number {
-    return centresHeight(w) + 2 * cellScreenRadius(w, h);
-}
+import { CORE_POSITIONS, type BreakpointMode } from "../LivingArchitecture/config.ts";
 
 export interface Vec2 {
     readonly x: number;
     readonly y: number;
 }
 
-/** World-space position of a screen point at a given depth. */
-export function anchorWorld(
-    sx: number,
-    sy: number,
-    z: number,
-    w: number,
-    h: number,
-): Vec2 {
-    const k = z / (Math.min(w, h) * FOV);
-    return { x: (sx - w / 2) * k, y: (h / 2 - sy) * k };
-}
+/* ── The score, in milliseconds ────────────────────────── */
 
-/**
- * Where cell `i` sits when the word is anchored at `anchor`.
- *
- * No rotation. The A is an object you can turn; this is TYPE, and type that
- * tilts is a logo animation rather than a title. It is also 31 columns wide —
- * any yaw at all and the far end of the word is at a visibly different scale
- * from the near end.
- */
-export function slotPose(
-    i: number,
-    anchor: Vec2,
-    w: number,
-    h: number,
-    z: number = WORD_Z,
-): Pose {
-    const c = WORD_CELLS[i];
-    const pitch = pitchFor(w, h, z);
+/** The core pulses before anything leaves it, so the eye is already there. */
+export const LEAD = 320;
 
-    return {
-        x: anchor.x + (c.cx - (WORD_COLS - 1) / 2) * pitch,
-        // Art rows run top-down; world Y runs up.
-        y: anchor.y + ((WORD_ROWS - 1) / 2 - c.cy) * pitch,
-        z,
-        rx: 0,
-        ry: 0,
-        size: cellSizeFor(w, h, z),
-    };
-}
+/** First letter's departure to last letter's. */
+export const SPREAD = 950;
 
-/* ── Where they come from, and go back to ──────────────── */
+/** How long one block is in the air. */
+export const FLIGHT = 950;
 
-/**
- * The atlas's own anchors at the `#work` stage: its core, plus stage 2's
- * branch endpoints.
- *
- * Derived from the atlas config rather than copied, so cubes cannot emerge
- * from points the diagram has stopped drawing. `STAGES[2]` because that is the
- * Visual Peak — the stage this section holds.
- *
- * `baseAngle` is the atlas's own convention: 0 is right, PI/2 is DOWN, so
- * these are screen coordinates and no Y flip belongs here.
- */
-export function atlasSources(
-    w: number,
-    h: number,
-    mode: BreakpointMode,
-): Vec2[] {
-    const core = CORE_POSITIONS[mode];
-    const scale = LENGTH_SCALE[mode];
-    const cx = core.x * w;
-    const cy = core.y * h;
-    const clamp = (v: number, lo: number, hi: number) =>
-        v < lo ? lo : v > hi ? hi : v;
+/** Blocks in the same column do not land on the same frame: a column arriving
+    as one reads as a bar sliding in. */
+export const JITTER = 90;
 
-    return [
-        { x: cx, y: cy },
-        ...STAGES[2].branches.map((b) => ({
-            x: clamp(cx + Math.cos(b.baseAngle) * b.length * scale, w * 0.04, w * 0.96),
-            y: clamp(cy + Math.sin(b.baseAngle) * b.length * scale, h * 0.04, h * 0.96),
-        })),
-    ];
-}
+/** Landed, locked and bright, before the type starts to come through. */
+export const HOLD = 140;
 
-/** Which anchor cube `i` comes from. Round robin, so every source is used. */
-export function sourceForCell(i: number, sourceCount: number): number {
-    return i % sourceCount;
-}
+/** How long a block takes to fade once the type under it is solid. */
+export const DISSOLVE = 280;
 
-export interface Drawn {
-    readonly pose: Pose;
-    /** 0…1. */
-    readonly alpha: number;
-}
+/** Width of the soft edge on the type's reveal, as a fraction of the word. */
+export const FEATHER = 0.16;
 
-/** How small a cube is while still inside the atlas. */
-const SEED_SIZE = 0.16;
+/** How long a landed block stays brighter than the type it becomes. */
+export const FLASH = 300;
 
-/** Fraction of the arrival spent fading in. */
-const FADE_IN = 0.35;
+/** Length of the pulse on the core. */
+export const PULSE = 640;
 
-/** Fraction of the departure held at full opacity. */
-const HOLD_OUT = 0.4;
+const FEATHER_MS = FEATHER * SPREAD;
+
+/** The frame after which nothing here draws anything. */
+export const TOTAL =
+    LEAD + SPREAD + JITTER + FLIGHT + HOLD + FEATHER_MS + DISSOLVE;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
- * The curve the cubes travel on — smoothstep, NOT the cubic `easeInOut` the
+ * The curve the blocks travel on: smoothstep, NOT the cubic `easeInOut` the
  * rest of the site uses.
  *
- * THE PROBLEM WAS PEAK SPEED, NOT DISTANCE. A cubic ease-in-out reaches a
- * slope of 3x its own average at the midpoint, so a letter spends most of its
- * window barely moving and then crosses the gap in a burst — which reads as a
- * snap however long the window is. Lengthening the scroll span cannot fix
- * that; it stretches the pauses and leaves the burst exactly as fast.
- *
- * Smoothstep peaks at 1.5x average, so the fastest instant is HALF what it
- * was for the same travel. That, rather than the span, is what turned this
- * from a snap into an assembly. `word.test.ts` asserts the ratio directly.
- *
- * Still exactly 0 at 0 and 1 at 1, so every landing-on-the-slot assertion is
- * untouched.
+ * PEAK SPEED IS WHAT READS AS A SNAP, not distance. A cubic ease-in-out
+ * reaches a slope of 3x its own average at the midpoint; smoothstep peaks at
+ * 1.5x, so the fastest instant is half what it would be for the same travel.
+ * `word.test.ts` asserts the ratio, and `lib/scroll.ts` holds a deliberate
+ * copy of these three lines (see the note there before "cleaning it up").
  */
 export function settle(t: number): number {
     const c = clamp01(t);
     return c * c * (3 - 2 * c);
 }
 
-function lerpPose(from: Pose, to: Pose, e: number, size: number): Pose {
-    const mix = (a: number, b: number) => a + (b - a) * e;
-    return {
-        x: mix(from.x, to.x),
-        y: mix(from.y, to.y),
-        // Clamped short of the camera plane. A cube that crosses it projects
-        // to a wild coordinate and streaks a polygon across the whole title.
-        z: Math.max(NEAR * 0.9, mix(from.z, to.z)),
-        rx: mix(from.rx, to.rx),
-        ry: mix(from.ry, to.ry),
-        size,
-    };
+/* ── The letters, read off the real heading ────────────── */
+
+export interface Cell {
+    /** Top-left corner, in CSS pixels from the heading box's own corner. */
+    readonly x: number;
+    readonly y: number;
+    /** When this block leaves the core, in ms from the start. */
+    readonly departs: number;
 }
+
+/** Block size for a heading set at `fontPx`.
+ *
+ * A whole number of pixels, so a landed block has hard edges. The fraction is
+ * a little under Space Grotesk's stem at weight 400: much larger and the bowl
+ * of the `e` closes up, much smaller and they stop reading as blocks. */
+export function cellSizeFor(fontPx: number): number {
+    return Math.max(3, Math.round(fontPx * 0.054));
+}
+
+/** Share of a cell that has to be ink for it to become a block. */
+export const COVERAGE = 0.42;
 
 /**
- * The pose a cube holds while it is still inside the atlas: tiny, and AT the
- * anchor in world space.
+ * The blocks that spell whatever has been drawn into `alpha`.
  *
- * THE CONVERSION IS EXPLICIT BECAUSE IT HAS TO BE. `atlasSources` returns
- * screen pixels — it is derived from `CORE_POSITIONS`, which are viewport
- * fractions — and everything else here is in world units. Feeding one to the
- * other put the first frame 263,000px off the side of the screen, which the
- * test caught and which would have looked like the effect simply not
- * happening.
+ * THE ART IS THE HEADING ITSELF. The old version carried a hand-drawn 3x5
+ * face; this reads the letterforms from the type the blocks are about to
+ * become, so the two cannot disagree about shape, size or position.
+ *
+ * `offset` is where the bitmap's corner sits relative to the heading's.
  */
-export function seedPose(src: Vec2, slot: Pose, w: number, h: number): Pose {
-    const world = anchorWorld(src.x, src.y, slot.z, w, h);
-    return {
-        x: world.x,
-        y: world.y,
-        z: slot.z,
-        rx: 0,
-        ry: 0,
-        size: slot.size * SEED_SIZE,
-    };
-}
-
-/**
- * A cube on its way out of the atlas and into the word.
- *
- * At `u = 1` the pose is EXACTLY `slot`. The word is type — a letter whose
- * cubes land a pixel or two out does not read as a rendering flourish, it
- * reads as a badly kerned font.
- *
- * Eased in and out, so a cube leaves the diagram gently rather than being
- * fired out of it, and settles rather than arriving at speed.
- */
-export function emergeAt(from: Pose, slot: Pose, u: number): Drawn {
-    const p = clamp01(u);
-    const e = settle(p);
-    return {
-        pose: lerpPose(from, slot, e, from.size + (slot.size - from.size) * e),
-        alpha: p >= FADE_IN ? 1 : easeOut(p / FADE_IN),
-    };
-}
-
-/**
- * A cube falling back into the atlas as the reader scrolls on.
- *
- * The mirror of `emergeAt`, and deliberately so: they came out of the diagram
- * and they go back into it. Anything else leaves the word to simply stop
- * existing, which is what the burst used to do with the entrance's fragments
- * before there was anywhere for them to go.
- */
-export function disperseAt(slot: Pose, to: Pose, p: number): Drawn {
-    const c = clamp01(p);
-    const e = settle(c);
-    const fade = c <= HOLD_OUT ? 1 : 1 - (c - HOLD_OUT) / (1 - HOLD_OUT);
-    return {
-        pose: lerpPose(slot, to, e, slot.size + (to.size - slot.size) * e),
-        alpha: clamp01(fade),
-    };
-}
-
-/**
- * Per-letter stagger, 0…1 of the window.
- *
- * The word assembles left to right rather than all at once — eight letters
- * arriving on the same frame is a title that pops rather than one that is
- * built.
- *
- * It is ALSO a speed control, which is easy to miss: every letter gets only
- * `1 - STAGGER` of the window to move in, so the stagger is taken directly out
- * of each letter's travel time. At 0.28 a letter had 72% of an already-short
- * emerge; at 0.2 it has 80%, which is a free 11% slower for the same scroll
- * distance and still reads clearly left to right.
- */
-export const STAGGER = 0.2;
-
-export function localProgress(u: number, glyph: number): number {
-    const lead = (glyph / Math.max(1, WORD.length - 1)) * STAGGER;
-    return clamp01((u - lead) / (1 - STAGGER));
-}
-
-/** Screen point of a pose's centre. */
-export function screenOf(pose: Pose, w: number, h: number): Vec2 {
-    const scale = (Math.min(w, h) * FOV) / pose.z;
-    return { x: w / 2 + pose.x * scale, y: h / 2 - pose.y * scale };
-}
-
-/** Apparent half-width of a cube on screen, in CSS pixels. */
-export function screenRadius(pose: Pose, w: number, h: number): number {
-    return (pose.size * (Math.min(w, h) * FOV)) / pose.z;
-}
-
-/** Screen bounds of the whole word. */
-export function wordBounds(
-    poses: readonly Pose[],
-    w: number,
-    h: number,
-): { x: number; y: number; w: number; h: number } {
+export function cellsFromMask(
+    alpha: ArrayLike<number>,
+    width: number,
+    height: number,
+    cell: number,
+    offset: Vec2 = { x: 0, y: 0 },
+): Cell[] {
+    const at: Vec2[] = [];
     let lo = Infinity;
-    let top = Infinity;
     let hi = -Infinity;
-    let bot = -Infinity;
-    for (const p of poses) {
-        const s = screenOf(p, w, h);
-        const r = screenRadius(p, w, h);
-        if (s.x - r < lo) lo = s.x - r;
-        if (s.x + r > hi) hi = s.x + r;
-        if (s.y - r < top) top = s.y - r;
-        if (s.y + r > bot) bot = s.y + r;
+
+    for (let y = 0; y + cell <= height; y += cell) {
+        for (let x = 0; x + cell <= width; x += cell) {
+            let ink = 0;
+            for (let j = 0; j < cell; j++) {
+                for (let i = 0; i < cell; i++) ink += alpha[(y + j) * width + x + i];
+            }
+            if (ink / (255 * cell * cell) < COVERAGE) continue;
+            at.push({ x: x + offset.x, y: y + offset.y });
+            lo = Math.min(lo, x + offset.x);
+            hi = Math.max(hi, x + offset.x);
+        }
     }
-    if (!Number.isFinite(lo)) return { x: 0, y: 0, w: 0, h: 0 };
-    return { x: lo, y: top, w: hi - lo, h: bot - top };
+
+    const span = Math.max(1, hi - lo);
+    return at.map((p, i) => ({
+        ...p,
+        departs: departureOf((p.x - lo) / span, i),
+    }));
+}
+
+/**
+ * When a block leaves, from how far along the word it belongs (0…1).
+ *
+ * Reading order, and that is what makes it a title being written rather than
+ * one that appears. The jitter is a fixed scatter over the index, not
+ * `Math.random`, so a replay is the same animation.
+ */
+export function departureOf(along: number, i: number): number {
+    return LEAD + clamp01(along) * SPREAD + (((i * 37) % 11) / 10) * JITTER;
+}
+
+/* ── The path ──────────────────────────────────────────── */
+
+/** The atlas's core in viewport pixels, read from the atlas's own config so
+    the stream cannot leave a point the diagram has stopped drawing. */
+export function coreAt(w: number, h: number, mode: BreakpointMode): Vec2 {
+    const core = CORE_POSITIONS[mode];
+    return { x: core.x * w, y: core.y * h };
+}
+
+/** How small a block is as it leaves the core, against its landed size. */
+const SEED = 0.5;
+
+/** Share of the journey spent growing. Short on purpose: grown evenly over the
+    whole flight the stream is two-pixel specks for most of its length and
+    reads as dust. Full size this early, it reads as blocks on their way. */
+const GROW = 0.25;
+
+/** The gap that keeps landed neighbours reading as separate blocks. */
+const GUTTER = 0.7;
+
+/** How long a departing block takes to come up to full strength. */
+const FADE_IN = 260;
+
+/** Scratch for one block. Written by `blockAt`, read before the next call. */
+export interface Block {
+    /** Top-left corner, viewport pixels. */
+    x: number;
+    y: number;
+    size: number;
+    alpha: number;
+    /** 0…1 along the flight, eased. 1 is landed. */
+    travel: number;
+    /** 1 on the frame it locks, 0 once it has settled to the type's colour. */
+    flash: number;
+}
+
+export const newBlock = (): Block => ({
+    x: 0,
+    y: 0,
+    size: 0,
+    alpha: 0,
+    travel: 0,
+    flash: 0,
+});
+
+/**
+ * One block at `ms`, with the heading's corner currently at `box`.
+ *
+ * Returns false when there is nothing to draw: not left yet, or already
+ * dissolved into the type.
+ *
+ * ── ONE ROAD, AND WHERE IT RUNS ──
+ * A cubic Bezier from the core to the block's own cell. The first handle drops
+ * almost straight to the title's height and the second comes in level from
+ * the right, so the blocks share a road and only fan out over the last stretch.
+ * A Bezier stays inside the hull of its four points, and all four lie between
+ * the core's height and the title's. That is what keeps the stream below the
+ * cards of the section above and off the paragraph beneath: it is a property
+ * of the handles, not of a tuned value, and `word.test.ts` pins it.
+ *
+ * `box` is live because the page can scroll mid-flight. At `travel === 1` the
+ * block is EXACTLY on its cell wherever the heading has got to.
+ */
+export function blockAt(
+    out: Block,
+    c: Cell,
+    ms: number,
+    core: Vec2,
+    box: Vec2,
+    cell: number,
+    w: number,
+): boolean {
+    const t = ms - c.departs;
+    if (t <= 0) return false;
+
+    const landed = t - FLIGHT;
+    const fade = (landed - HOLD - FEATHER_MS) / DISSOLVE;
+    if (fade >= 1) return false;
+
+    const e = settle(t / FLIGHT);
+    const size = (cell - GUTTER) * (SEED + (1 - SEED) * settle(e / GROW));
+
+    const tx = box.x + c.x;
+    const ty = box.y + c.y;
+    const a = 1 - e;
+    const k0 = a * a * a;
+    const k1 = 3 * a * a * e;
+    const k2 = 3 * a * e * e;
+    const k3 = e * e * e;
+
+    const inset = (cell - size) / 2;
+    out.x = k0 * core.x + k1 * (core.x - w * 0.035) + k2 * (tx + w * 0.2) + k3 * tx + inset;
+    out.y = k0 * core.y + (k1 + k2 + k3) * ty + inset;
+    out.size = size;
+    out.alpha = (0.2 + 0.8 * clamp01(t / FADE_IN)) * (1 - clamp01(fade));
+    out.travel = e;
+    out.flash = landed > 0 ? 1 - clamp01(landed / FLASH) : 0;
+    return true;
+}
+
+/**
+ * How far along the word the real type is SOLID at `ms`, 0…1 and beyond.
+ *
+ * The soft edge runs `FEATHER` ahead of this. It follows the blocks at the
+ * same rate they land, `HOLD` behind the last of each column, and a block only
+ * starts to fade once this has passed it. So the word is never thinner in the
+ * middle of the handover than on either side of it.
+ */
+export function typeFront(ms: number): number {
+    return (ms - LEAD - FLIGHT - JITTER - HOLD - FEATHER_MS) / SPREAD;
+}
+
+/** The core's pulse: 0…1 outward, or null when it is over. */
+export function pulseAt(ms: number): { reach: number; alpha: number } | null {
+    const p = ms / PULSE;
+    if (p < 0 || p >= 1) return null;
+    return { reach: settle(p), alpha: 1 - p };
 }

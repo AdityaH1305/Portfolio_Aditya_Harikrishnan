@@ -708,4 +708,7 @@ subpath exports, so a deep import is not available; `optimizePackageImports` in
   each canvas's scroll window would drop two full-screen layers. **Not done: it
   cannot be shown to help without a compositor, and CLAUDE.md records several
   ways canvas re-sizing goes wrong silently.** Measure before touching.
+  *Update: `zone-title` is now `display: none` except for the three seconds it plays,
+  once a visit, and releases its backing store after. Its scroll-scrubbed version,
+  which §1.4, §6.1 and the timings above describe, no longer exists. Two layers remain.*
 - §2.2 theme trim and `fetchPriority` on the first zone poster, unchanged.

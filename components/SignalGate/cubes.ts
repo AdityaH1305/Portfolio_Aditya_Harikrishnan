@@ -399,9 +399,8 @@ export function renderCube(cube: Cube, t: number, w: number, h: number): Rendere
 
    `renderCube` above allocates 8 points, 6 quad arrays and 6 face records per
    call, then sorts them. That is correct and it is what the tests pin, but it
-   is also what four separate draw loops were each doing per cube per frame:
+   is also what three separate draw loops were each doing per cube per frame:
 
-     ZoneTitle   80 cubes    ~1,600 objects/frame
      GlyphA      27 cubes      ~540 objects/frame
      SignalGate  27 in burst   ~540 objects/frame
      NotFound    (its own)

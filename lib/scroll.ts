@@ -40,18 +40,15 @@ export const SCROLL_EASING = (t: number): number =>
    `SCROLL_EASING` above is ease-out expo, whose slope at
    t = 0 is 10·ln2 ≈ 6.93x its own average. Across the
    18,974px home page at 1.8s that is ~1,217px in a single
-   frame — and the case-study choreography, the atlas and the
-   cube title each get handed that as ONE step and render it
-   as a jolt.
+   frame — and the case-study choreography and the atlas each
+   get handed that as ONE step and render it as a jolt.
+
    Peak speed, not distance, exactly as
    components/ZoneTitle/word.ts:settle() documents for the
-   cube word:
-
-     "A cubic ease-in-out reaches a slope of 3x its own
-      average at the midpoint, so a letter spends most of its
-      window barely moving and then crosses the gap in a
-      burst — which reads as a snap however long the window
-      is. Lengthening the scroll span cannot fix that."
+   title's blocks. A cubic ease-in-out reaches a slope of 3x
+   its own average at the midpoint, so it idles and then
+   crosses the gap in a burst, which reads as a snap however
+   long the window is.
 
    word.test.ts asserts peak/mean <= 1.6 and calls anything
    above it a snap. Measured over 400 steps:
@@ -107,9 +104,8 @@ export const JUMP_EASING = (t: number): number => {
  * a short hop.
  *
  * THE KNOB. Raising it trades directly against arrival time; lowering it
- * against smoothness. components/ZoneTitle/ZoneTitle.tsx:376-382 records span
- * and curve being confused for each other once already — this is the span,
- * `JUMP_EASING` is the curve, and they are not interchangeable.
+ * against smoothness. This is the span, `JUMP_EASING` is the curve, and they
+ * are not interchangeable: a longer span does not soften a curve that bursts.
  */
 export const JUMP_DURATION = 1.3;
 

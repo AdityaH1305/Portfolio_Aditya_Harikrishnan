@@ -4411,45 +4411,64 @@ html.glyph-dragging body {
   }
 }
 
-/* ── The heading is hidden, not removed — AND ONLY ONCE THE CANVAS IS LIVE ──
-   Under the choreographed gate the canvas draws this word out of the atlas's
-   cubes, so the DOM copy would be a duplicate. It keeps its box — the canvas
-   measures it to know where to put the word — and it keeps its place in the
-   accessibility tree, which a `display: none` would cost.
+/* ── The title is set at display size on a wide screen ──
+   The one `<h2>` that is not `.heading-lg`, because it is the one the atlas
+   builds: at 38px the blocks would be two pixels across and read as dust. It
+   takes `.display`'s clamp, an existing rung, not a new size. It is still
+   quieter than the hero, which sets two lines of capitals at that size.
 
-   `[data-cubes]` IS THE WHOLE POINT OF THIS RULE, and it was not here at
-   first. The media query alone is a claim about the VIEWPORT, not about the
-   canvas — so the heading went transparent whether or not anything was
-   actually drawing in its place. Any failure in `ZoneTitle` (a chunk that
-   never arrives, a measurement taken before layout settled, a thrown error)
-   left the Projects heading permanently invisible, with the section reading
-   as an empty band. It was reported exactly that way, and a reload "fixed"
-   it, which is the signature of a race rather than a bug in the art.
+   Tracking is `.heading-xl`'s, not `.display`'s. That rung is loose because
+   it is all-caps; this is title case and wants tightening.
 
-   `ZoneTitle` now sets the attribute itself, from inside its draw loop, on
-   the first frame it genuinely paints. So the failure direction is inverted:
-   if the canvas does not run, the reader simply gets the section title. It is
-   the rule `Cursor.tsx` follows for `cursor-custom` — the class that hides
-   the native cursor is added by the same code that replaces it, so the
-   failure mode is "no custom cursor", never "no cursor at all".
+   `line-height: 1.12` is also load-bearing. The reveal below is a mask, masks
+   clip to the box, and at 1.0 the tail of the `j` hangs outside it.
 
-   The media query stays, byte-identical to the zone's and to `ZoneTitle`'s,
-   because it is still the right gate for WHERE the canvas is allowed to
-   mount. The attribute is the gate for WHETHER it did. */
-@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) and
-  (scripting: enabled) {
-  .work-head-title[data-cubes] {
-    /* Not `visibility: hidden` — that would take it out of the a11y tree too.
-       Transparent text keeps the box, the line count and the heading. */
-    color: transparent;
-    user-select: none;
+   By width alone, not by motion, so a reader who has asked for less movement
+   gets the same page. */
+@media (min-width: 1024px) {
+  .work-head-title {
+    font-size: clamp(2.75rem, 2.05rem + 3vw, 4.75rem);
+    letter-spacing: -0.025em;
+    line-height: 1.12;
   }
+}
+
+/* ── The heading while `ZoneTitle` is bringing it in ──
+   `data-title` is set by that component and nothing else, so every failure
+   leaves a normal, visible heading: no chunk, no font, no script, reduced
+   motion, a narrow screen. Removed when the title has played.
+
+   `armed` waits for the reader. `opacity`, not `visibility`, so the heading
+   stays in the accessibility tree the whole time.
+
+   `playing` reveals the real text left to right behind the blocks landing on
+   it. Solid up to `--title-front`, then a soft edge `--title-feather` wide.
+   Both are written on the heading itself, which has no element children, so
+   the per-frame write restyles one node. */
+.work-head-title[data-title="armed"] {
+  opacity: 0;
+}
+
+.work-head-title[data-title="playing"] {
+  --title-edge: linear-gradient(
+    90deg,
+    #000 var(--title-front),
+    transparent calc(var(--title-front) + var(--title-feather))
+  );
+  -webkit-mask-image: var(--title-edge);
+  mask-image: var(--title-edge);
 }
 
 /* Above the atlas at 0, below the nav at 50. Never takes a pointer: the
    heading underneath is the real element. `color` is the single source the
-   draw loop reads back, the same rule the other two canvases follow. */
+   draw loop reads for the blocks in flight, the same rule the other two
+   canvases follow.
+
+   `display: none` unless it is drawing. It plays for under three seconds a
+   visit, and a full-viewport layer is ~21 MB of texture at DPR 2 whether or
+   not anything is painted on it. */
 .zone-title-canvas {
+  display: none;
   position: fixed;
   top: 0;
   left: 0;
@@ -4459,13 +4478,11 @@ html.glyph-dragging body {
   z-index: 1;
   pointer-events: none;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
-@media (scripting: none) {
-  .zone-title-canvas {
-    display: none;
-  }
+.zone-title-canvas[data-on] {
+  display: block;
 }
 
 /* ══════════════════════════════════════════════════════

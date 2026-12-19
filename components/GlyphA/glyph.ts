@@ -211,7 +211,7 @@ export const LETTER_FRAC_BY_MODE: Record<BreakpointMode, number> = {
  *
  * Kept as its own export so `pitchFor()` and `cellSizeFor()` called bare still
  * describe the letter they always described — which is what the twenty-four
- * existing tests assert, and what `NotFound` and `ZoneTitle` copied.
+ * existing tests assert, and what `NotFound` copied.
  */
 export const LETTER_FRAC = LETTER_FRAC_BY_MODE.desktop;
 
@@ -250,7 +250,7 @@ export function cellSizeFor(
  *
  * `frac * short` is the span between the outermost cube CENTRES; a cube
  * reaches its own half-extent past that at the top and the bottom. Reporting
- * centres only is the same mistake `ZoneTitle`'s metrics had to unlearn, and
+ * centres only is a mistake the old cube title had to unlearn, and
  * it is why the width helper below has always added them.
  */
 export function letterScreenHeight(w: number, h: number, frac: number): number {
@@ -289,8 +289,7 @@ export function letterScreenWidth(w: number, h: number, frac: number): number {
     const short = Math.min(w, h);
     const pitchPx = (frac * short) / (LETTER_ROWS - 1);
     /* Centres span (COLS - 1) pitches; a cube reaches its own half-extent
-       past the outermost centre on each side, the same correction
-       `ZoneTitle`'s metrics had to learn. */
+       past the outermost centre on each side. */
     return (LETTER_COLS - 1) * pitchPx + 2 * pitchPx * FILL;
 }
 
