@@ -9,13 +9,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { forwardRoom } from "../../lib/lenis.ts";
+import { SCROLL_DURATION, SCROLL_EASING } from "../../lib/scroll.ts";
 import {
+    CUE,
     DISSOLVE,
     FEATHER,
     FLIGHT,
+    FORMED,
     HOLD,
     JITTER,
     LEAD,
+    REST_FROM,
+    REST_TO,
     SPREAD,
     TOTAL,
     blockAt,
@@ -25,6 +31,7 @@ import {
     departureOf,
     newBlock,
     pulseAt,
+    restAt,
     settle,
     typeFront,
     type Cell,
@@ -297,4 +304,82 @@ test("it is unhurried, but the reader is never kept waiting", () => {
     assert.ok(lastLands >= 1800 && lastLands <= 2500, `last letter at ${lastLands}ms`);
     assert.ok(TOTAL <= 3000, `${TOTAL}ms`);
     assert.ok(HOLD + DISSOLVE > 0);
+});
+
+/* ══ Scroll speed ════════════════════════════════════ */
+
+/**
+ * The page under a reader who flicks, frame by frame: Lenis's own rule (each
+ * input moves a target, the page glides there on `SCROLL_EASING`) with the real
+ * `forwardRoom` and `restAt` in front of it. Returns the heading's top on every
+ * frame from its cue to the moment it has formed.
+ */
+function flick(opts: { from: number; delta: number; every: number; until: number; held: boolean }) {
+    const vh = 900;
+    const docTop = opts.from + vh;
+    let y = 0;
+    let start = 0;
+    let target = 0;
+    let t0 = 0;
+    let cue = -1;
+    const tops: number[] = [];
+    for (let k = 0; k < 60 * 30; k++) {
+        const now = (k * 1000) / 60;
+        y = start + (target - start) * SCROLL_EASING(Math.min(1, (now - t0) / (SCROLL_DURATION * 1000)));
+        const top = docTop - y;
+        if (cue < 0 && top < vh * CUE) cue = now;
+        const ms = cue < 0 ? 0 : now - cue;
+        if (cue >= 0) tops.push(top / vh);
+        if (ms >= FORMED) return { tops, y, formed: true };
+
+        if (now <= opts.until && k % opts.every === 0) {
+            const limit = opts.held ? docTop - vh * restAt(ms) : Infinity;
+            const room = forwardRoom(opts.delta, target, limit);
+            if (room > 0) {
+                start = y;
+                target += room;
+                t0 = now;
+            }
+        }
+    }
+    return { tops, y, formed: false };
+}
+
+const FLICKS = [
+    { name: "one hard flick from just above", from: 200, delta: 3000, every: 1, until: 0 },
+    { name: "one enormous flick from the hero", from: 1400, delta: 20000, every: 1, until: 0 },
+    { name: "spinning the wheel without stopping", from: 1400, delta: 400, every: 1, until: 1e9 },
+    { name: "a brisk steady scroll", from: 600, delta: 120, every: 6, until: 1e9 },
+];
+
+test("THE WORD FORMS ON SCREEN AT ANY SCROLL SPEED", () => {
+    for (const f of FLICKS) {
+        const { tops, formed } = flick({ ...f, held: true });
+        assert.ok(formed, `${f.name}: it never played`);
+        const highest = Math.min(...tops);
+        assert.ok(highest >= REST_TO - 0.01, `${f.name}: pushed to ${highest.toFixed(2)}vh`);
+    }
+});
+
+test("and without the hold it did not, which is the bug", () => {
+    for (const f of FLICKS.slice(0, 3)) {
+        const { tops } = flick({ ...f, held: false });
+        assert.ok(Math.min(...tops) < -0.1, `${f.name}: this no longer reproduces it`);
+    }
+});
+
+test("THE PAGE NEVER GOES DEAD UNDER SOMEONE STILL SCROLLING", () => {
+    /* A stop that does not give reads as a broken page. Under a wheel that
+       never lets up, every quarter second of the hold has to show movement. */
+    const { tops } = flick({ ...FLICKS[2], held: true });
+    for (let i = 15; i < tops.length; i += 15) {
+        assert.ok(tops[i] < tops[i - 15], `no movement at ${Math.round((i * 1000) / 60)}ms`);
+    }
+});
+
+test("a flick always comes to rest past the cue, or it would wait forever", () => {
+    assert.ok(REST_FROM < CUE - 0.1);
+    assert.equal(restAt(0), REST_FROM);
+    assert.equal(restAt(FORMED), REST_TO);
+    assert.ok(FORMED < TOTAL);
 });

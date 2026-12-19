@@ -81,7 +81,47 @@ const FEATHER_MS = FEATHER * SPREAD;
 export const TOTAL =
     LEAD + SPREAD + JITTER + FLIGHT + HOLD + FEATHER_MS + DISSOLVE;
 
+/** The frame the whole word is down and has been for a beat. From here it has
+    been SEEN, and the page is the reader's again. */
+export const FORMED = LEAD + SPREAD + JITTER + FLIGHT + HOLD;
+
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/* ── Where on the screen it happens ──────────────────────
+
+   A clock fixed the pace and opened a different hole: the build takes two and
+   a half seconds, and a 1500px flick used to carry the heading off the top of
+   the screen in about a quarter of one. So until the word has formed, the
+   heading is as far as a flick can go. `lib/lenis.ts` does the holding; these
+   say where. All are the heading's top, as a fraction of viewport height. */
+
+/**
+ * The line it has to cross to start.
+ *
+ * NOT a matter of taste. The section above ends in cards that reach across
+ * under the atlas's core, and the stream leaves that core. By the time the
+ * heading's top is here the last line of card text has scrolled clear of the
+ * core's height, so nothing is drawn over anyone's reading.
+ */
+export const CUE = 0.58;
+
+/** Where a flick from anywhere above comes to rest. Well past `CUE`, so the
+    title is already building as the page settles. */
+export const REST_FROM = 0.36;
+
+/** Where continued scrolling may have carried it by the time it has formed. */
+export const REST_TO = 0.14;
+
+/**
+ * The highest the heading may be pushed at `ms`.
+ *
+ * IT MOVES, and that is the difference between a pause and a jam. A fixed stop
+ * makes the wheel go dead for two seconds, which reads as a broken page. This
+ * gives way steadily, so anyone still scrolling sees the page still answering.
+ */
+export function restAt(ms: number): number {
+    return REST_FROM + (REST_TO - REST_FROM) * clamp01(ms / FORMED);
+}
 
 /**
  * The curve the blocks travel on: smoothstep, NOT the cubic `easeInOut` the

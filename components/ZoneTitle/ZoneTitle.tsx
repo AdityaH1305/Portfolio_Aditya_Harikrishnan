@@ -19,6 +19,16 @@
    back its memory and the section is left with an ordinary
    <h2>: no scroll listener, no ticker, no layer.
 
+   ── AND IT CANNOT BE SCROLLED PAST ──
+   Until the word has formed, the heading is the furthest a
+   wheel or the keyboard can take the page (`holdScroll`).
+   Deliberate jumps are exempt: the nav rail, the palette, the
+   End key, a dragged scrollbar. Nor can a finger's momentum
+   be held on a large touch screen. All of those can carry
+   the title away half built, so leaving before it has formed
+   does not count: it waits, and plays the next time it is on
+   screen.
+
    ── THE HEADING IS THE HEADING, START TO FINISH ──
    What the blocks turn into is the DOM text itself, revealed
    by a mask that travels behind them. There is no canvas copy
@@ -41,10 +51,13 @@
 import { useEffect, useRef } from "react";
 import { gsap } from "@/lib/motion";
 import { onEntranceReady } from "@/lib/entrance";
+import { holdScroll } from "@/lib/lenis";
 import { deviceTier, dprCap } from "@/lib/deviceTier";
 import { getBreakpointMode } from "../LivingArchitecture/config";
 import {
+    CUE,
     FEATHER,
+    FORMED,
     TOTAL,
     blockAt,
     cellSizeFor,
@@ -52,6 +65,7 @@ import {
     coreAt,
     newBlock,
     pulseAt,
+    restAt,
     typeFront,
     type Cell,
 } from "./word";
@@ -60,16 +74,10 @@ import {
 const CHOREOGRAPHED =
     "(min-width: 1024px) and (prefers-reduced-motion: no-preference) and (scripting: enabled)";
 
-/**
- * How far up the screen the heading has to be before it plays, as a fraction
- * of the viewport's height from the top.
- *
- * NOT a matter of taste. The section above ends in cards that reach across
- * under the atlas's core, and the stream leaves that core. By the time the
- * heading's top is here the last line of card text has scrolled clear of the
- * core's height, so nothing is drawn over anyone's reading.
- */
-const CUE = 0.58;
+/** How long the heading may sit past its cue without starting before the hold
+    gives up. Nothing should ever reach this; a page that will not scroll is
+    the one failure worth a belt as well as braces. */
+const STUCK = 1000;
 
 /** Transparent margin round the sampled text, for glyphs that overhang. */
 const PAD = 8;
@@ -176,6 +184,10 @@ export default function ZoneTitle() {
         let stopDrawing = () => {};
         let observer: IntersectionObserver | null = null;
         let stopWaiting = () => {};
+        let letGo = () => {};
+        /** When this play started, or 0 while it is waiting to. */
+        let since = 0;
+        let overdue = 0;
 
         /* The one way out, and every path ends here: played through, scrolled
            past, resized, motion turned off, unmounted. It hands back a normal
@@ -184,6 +196,7 @@ export default function ZoneTitle() {
             if (over) return;
             over = true;
             stopWaiting();
+            letGo();
             observer?.disconnect();
             stopDrawing();
             media.removeEventListener("change", finish);
@@ -193,6 +206,42 @@ export default function ZoneTitle() {
             delete canvas.dataset.on;
             canvas.width = 0;
             canvas.height = 0;
+        };
+
+        /** Start when the heading is on screen and past its cue. */
+        const waitForCue = () => {
+            heading.dataset.title = "armed";
+            observer = new IntersectionObserver(
+                ([entry]) => {
+                    if (!entry.isIntersecting) return;
+                    observer?.disconnect();
+                    play();
+                },
+                { rootMargin: `0px 0px ${-(1 - CUE) * 100}% 0px` },
+            );
+            observer.observe(heading);
+        };
+
+        /** The furthest the reader may scroll right now. See `holdScroll`. */
+        const ceiling = (): number | null => {
+            const now = performance.now();
+            const ms = since ? now - since : 0;
+            if (ms >= FORMED) return null;
+
+            const { top, bottom } = heading.getBoundingClientRect();
+            const vh = window.innerHeight;
+            if (!since) {
+                // Already jumped past it: that is the reader's business.
+                if (bottom < 0) return null;
+                if (top < vh * CUE) {
+                    overdue ||= now;
+                    if (now - overdue > STUCK) finish();
+                    if (over) return null;
+                } else {
+                    overdue = 0;
+                }
+            }
+            return window.scrollY + top - vh * restAt(ms);
         };
 
         const play = () => {
@@ -227,6 +276,7 @@ export default function ZoneTitle() {
             const block = newBlock();
             const corner = { x: 0, y: 0 };
             const start = performance.now();
+            since = start;
 
             /* What the last frame painted, so only that is wiped. `GlyphA`
                measured a full-viewport `clearRect` at 6.2ms on a DPR 2
@@ -254,7 +304,15 @@ export default function ZoneTitle() {
                    still be lifting the heading its last few pixels; this is
                    right through both, and it stops when the title does. */
                 const box = heading.getBoundingClientRect();
-                if (ms >= TOTAL || box.bottom < 0) return finish();
+                if (ms >= TOTAL) return finish();
+                if (box.bottom < 0 || box.top > h) {
+                    if (ms >= FORMED) return finish();
+                    // Carried off before it was a word. Not seen, so not spent.
+                    stopDrawing();
+                    delete canvas.dataset.on;
+                    since = overdue = 0;
+                    return waitForCue();
+                }
 
                 heading.style.setProperty(
                     "--title-front",
@@ -326,23 +384,8 @@ export default function ZoneTitle() {
                 heading.dataset.title = "armed";
 
                 stopWaiting = onEntranceReady(() => {
-                    /* The root is stretched far above the viewport, so a jump
-                       that clears the whole band in one frame still reports.
-                       A plain observer says nothing when an element goes from
-                       below the screen to above it between two frames, and the
-                       heading would be left hidden. */
-                    observer = new IntersectionObserver(
-                        ([entry]) => {
-                            if (!entry.isIntersecting) return;
-                            observer?.disconnect();
-                            if (entry.boundingClientRect.bottom < 0) finish();
-                            else play();
-                        },
-                        {
-                            rootMargin: `1000000px 0px ${-(1 - CUE) * 100}% 0px`,
-                        },
-                    );
-                    observer.observe(heading);
+                    waitForCue();
+                    letGo = holdScroll(ceiling);
                 });
             })
             .catch(finish);

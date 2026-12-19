@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { ReactLenis, type LenisRef } from "lenis/react";
 import type Lenis from "lenis";
 import { gsap, ScrollTrigger, registerGsap } from "@/lib/motion";
-import { registerLenis } from "@/lib/lenis";
+import { guardScroll, registerLenis } from "@/lib/lenis";
 import {
     JUMP_DURATION,
     JUMP_EASING,
@@ -112,6 +112,9 @@ export default function ScrollProvider({
                     easing: JUMP_EASING,
                 },
                 autoRaf: false,
+                // Lets something that must be seen limit how far one flick
+                // can carry. Does nothing unless `holdScroll` is in force.
+                virtualScroll: guardScroll,
                 // Touch devices have their own momentum; smoothing it again
                 // makes the page feel detached from the finger.
                 syncTouch: false,

@@ -1,4 +1,5 @@
 import type Lenis from "lenis";
+import type { VirtualScrollData } from "lenis";
 /* Explicit `./scroll.ts`, NOT `@/lib/scroll`. This module is in
    lib/lenis.test.ts's own import graph, and Node's ESM resolver — which is
    what runs the tests — cannot resolve the `@/` alias or an extensionless
@@ -71,6 +72,111 @@ export function lockScroll(): void {
 export function unlockScroll(): void {
     lockCount = Math.max(0, lockCount - 1);
     if (lockCount === 0) instance?.start();
+}
+
+/* ══════════════════════════════════════════════════════
+   A ceiling on the reader's own scrolling
+
+   Not a lock. The page still moves, up is always free, and
+   anything the reader deliberately jumps to still goes there.
+   What it does is put a furthest point on FORWARD wheel and
+   keyboard scrolling for as long as something needs to be
+   seen. `ZoneTitle` is the one caller.
+
+   ── WHY THE INPUT AND NOT THE POSITION ──
+   A wheel flick does not move the page, it moves Lenis's
+   TARGET, and the page then glides there over 1.8s. Watching
+   the position and braking when it gets somewhere is too late
+   (a hard flick covers 180px in its first frame) and looks
+   like hitting a wall. Trimming the delta before Lenis adds
+   it to the target means the glide was always going to end at
+   the ceiling, so the page arrives on its ordinary curve.
+   ══════════════════════════════════════════════════════ */
+
+/** Document Y the page may not be scrolled past, or null for no limit. */
+type Ceiling = () => number | null;
+
+let ceiling: Ceiling | null = null;
+
+/** How much of a forward `delta` fits under `limit`. Never negative: a target
+    already past the limit is left alone rather than pulled back. */
+export function forwardRoom(delta: number, target: number, limit: number): number {
+    const room = Math.min(delta, limit - target);
+    return room < 1 ? 0 : room;
+}
+
+/**
+ * Lenis's `virtualScroll` option, installed by ScrollProvider. Runs before
+ * Lenis reads the event, so the trimmed delta is the only one it ever sees.
+ *
+ * Returning false makes Lenis ignore the event WITHOUT cancelling it, and the
+ * browser would then scroll natively straight past the ceiling. So a refused
+ * event has to be cancelled here.
+ */
+export function guardScroll(data: VirtualScrollData): boolean {
+    const { event, deltaY } = data;
+    if (!ceiling || !instance || instance.isStopped) return true;
+    if (deltaY <= 0 || event.ctrlKey || !event.type.includes("wheel")) return true;
+    // A panel with its own scrolling is not the page.
+    if ((event.target as Element | null)?.closest?.("[data-lenis-prevent]")) return true;
+
+    const limit = ceiling();
+    if (limit === null) return true;
+
+    const room = forwardRoom(deltaY, instance.targetScroll, limit);
+    if (room > 0) {
+        data.deltaY = room;
+        return true;
+    }
+    if (event.cancelable) event.preventDefault();
+    return false;
+}
+
+/* Lenis leaves the keyboard to the browser, whose own smooth scrolling queues
+   up repeated presses where nothing can see them. While a ceiling is up these
+   keys go through Lenis instead, so they meet the same limit. `End` is not
+   here: that is a request to be somewhere else, not to scroll. */
+const KEY_STEP: Readonly<Record<string, (vh: number) => number>> = {
+    ArrowDown: () => 40,
+    PageDown: (vh) => vh * 0.9,
+    " ": (vh) => vh * 0.9,
+};
+
+function guardKeys(e: KeyboardEvent): void {
+    const step = KEY_STEP[e.key];
+    if (!step || !ceiling || !instance || instance.isStopped) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    // Anything focused that has its own use for these keys keeps them.
+    const on = e.target as Element | null;
+    if (
+        on?.closest?.(
+            "input, textarea, select, button, summary, video, [contenteditable], [role], [data-lenis-prevent]",
+        )
+    ) {
+        return;
+    }
+
+    const limit = ceiling();
+    if (limit === null) return;
+    e.preventDefault();
+    const room = forwardRoom(step(window.innerHeight), instance.targetScroll, limit);
+    if (room > 0) instance.scrollTo(instance.targetScroll + room);
+}
+
+/**
+ * Put a ceiling on forward scrolling until the returned function is called.
+ *
+ * `next` is asked on every input rather than once, because the caller's limit
+ * moves and may stop applying (return null) before it lets go.
+ */
+export function holdScroll(next: Ceiling): () => void {
+    ceiling = next;
+    window.addEventListener("keydown", guardKeys);
+    return () => {
+        if (ceiling !== next) return;
+        ceiling = null;
+        window.removeEventListener("keydown", guardKeys);
+    };
 }
 
 /**
